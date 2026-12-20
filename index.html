@@ -1,6 +1,7 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+
 <title>Тест персонажа X Bot</title>
-<meta name="claude:search" content="Інтерактивний 3D-прототип в браузері: персонаж Mixamo X Bot у лісі з дозорною вежею б'ється з гігантськими павуками, які блукають, женуться та атакують. Керування WASD або віртуальним джойстиком на телефоні, камера свайпом, смужки здоров'я. Можна завантажити власні Mixamo FBX-анімації. Схожа на прототип 3D survival-гри від третьої особи.">
+<meta name="claude:search" content="Інтерактивний 3D-прототип виживання від третьої особи в браузері: персонаж X Bot у лісі з дозорною вежею б'ється з гігантськими павуками, збирає ресурси, крафтить інструменти, будує вогнище, підлогу, стіни, армопояс і перекриття. Керування WASD або віртуальним джойстиком, камера свайпом. Схожа на пісочницю 3D survival з крафтом.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Oswald:wght@500;600&display=swap" rel="stylesheet">
@@ -21,8 +22,8 @@ html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--
 #tl{position:absolute;left:max(12px,env(safe-area-inset-left,0px));top:calc(12px + env(safe-area-inset-top,0px));width:min(312px,calc(100% - 24px));display:flex;flex-direction:column;gap:8px}
 #brand{padding:9px 12px}
 #brand h1{margin:0;font:600 16px var(--f-head);letter-spacing:.1em;text-transform:uppercase}
-#brand p{margin:2px 0 0;color:var(--dim);font-size:11.5px;font-variant-numeric:tabular-nums}
-#anims{pointer-events:auto}
+#brand p{margin:6px 0 0;color:var(--dim);font-size:11.5px;font-variant-numeric:tabular-nums}
+#anims{display:none}
 #anims summary{padding:9px 12px;cursor:pointer;font:500 13px var(--f-head);letter-spacing:.12em;text-transform:uppercase;list-style:none;display:flex;justify-content:space-between}
 #anims summary::-webkit-details-marker{display:none}
 #anims summary::after{content:'▾';color:var(--dim)}
@@ -96,13 +97,15 @@ button{font:inherit;color:inherit}
 .rc small{display:block;color:var(--dim);font-weight:400;margin-top:2px}
 .rc[disabled]{opacity:.45;cursor:default}
 #craft>.st:last-child{width:100%}
+#hit.off{background:#8f2e2add!important;border-color:#ff9d8f!important;opacity:.6}
+#hit.go{background:#2f8f4add!important;border-color:#a6f0b6!important}
 </style>
 
 </head>
 <canvas id="gl"></canvas>
 <div id="hud">
   <div id="tl">
-    <div id="brand" class="panel"><h1>X Bot · проти павуків</h1><p id="stats">—</p><div class="hp" title="Здоров'я"><i id="hpfill"></i></div></div>
+    <div id="brand" class="panel"><div class="hp" title="Здоров'я"><i id="hpfill"></i></div><p id="stats">—</p></div>
     <details id="anims" class="panel">
       <summary>Анімації</summary>
       <div class="grid" id="states"></div>
@@ -131,6 +134,10 @@ button{font:inherit;color:inherit}
 <script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
+/* ===== ТЕСТОВИЙ ТАБІР: щоб вимкнути, постав false або відкрий сторінку з ?nocamp ===== */
+const TEST_CAMP=false?false:!/[?&#]nocamp/.test(location.search+location.hash);
+const TEST_LOGS=6,TEST_PLANKS=12;      // скільки бревен і дощок у стопці
+const TEST_BAG32=true;                 // ТЕСТ: на старті одразу рюкзак на 32 клітинки (приберемо, коли TEST_CAMP вимкнемо)
 import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -153,12 +160,14 @@ const SPIDER_SPAWNS=[[-8,-16],[22,14]];
 
 /* ---------- сцена ---------- */
 const SKY=0xaac3bf;
+const VIS_DIST=50,SIM_DIST=20,ITEM_DIST=8,GLOW_DIST=5;   // видимість 50 м; вороги й вогнища обробляються ближче 20 м; фізика/тіні предметів ближче 8 м; підсвічування ресурсів ближче 5 м
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(SKY);
-scene.fog=new THREE.Fog(SKY,28,88);
-const camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,.1,170);
+scene.fog=new THREE.Fog(SKY,24,VIS_DIST);
+const camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,.1,VIS_DIST+4);
 const renderer=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+let dprCur=Math.min(devicePixelRatio||1,2),dprT=0;const DPR_MAX=dprCur;
+renderer.setPixelRatio(dprCur);
 renderer.setSize(innerWidth,innerHeight,false);
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -166,7 +175,7 @@ renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.
 
 scene.add(new THREE.HemisphereLight(0xdfeee6,0x4a5a42,1.15));
 const sun=new THREE.DirectionalLight(0xfff0d0,2.6);
-sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
 Object.assign(sun.shadow.camera,{left:-13,right:13,top:13,bottom:-13,near:1,far:70});
 sun.shadow.bias=-.0004;sun.shadow.normalBias=.03;
 scene.add(sun,sun.target);
@@ -186,6 +195,10 @@ ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
 const colliders=[];
 const forest=[];let treeMesh=null;
 const TREE_HITS=5;
+const TREE_START=210,TREE_CAP=420;                      // дерев на старті й місткість інстанс-меша (запас під дерева, що виростають)
+const stumps=[],growing=[];                               // пеньки зі своїм таймером проростання; дерева, що ще ростуть
+const STUMP_WAIT=[60,100],SAPLING_GROW=120,SAP_S0=.04,SAP_S1=.10,TREE_GROW=45;      // с: від пенька до саджанця; саджанець до дерева; масштаб саджанця; дорощування дерева до повного розміру
+const LIT_ON=26,LIT_OFF=38,LIT_MAX=70;                    // палки під деревами з'являються ближче 26 м, зникають далі 38 м, не більше 70 разом
 (function props(){
   const rnd=(a,b)=>a+Math.random()*(b-a);
   const flat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.95,flatShading:true});
@@ -199,18 +212,32 @@ const TREE_HITS=5;
     new THREE.MeshStandardMaterial({color:sRGB(.2076,.1385,.0552),roughness:1,flatShading:true}),
     new THREE.MeshStandardMaterial({color:sRGB(.2569,.4405,.1108),roughness:.95,flatShading:true})
   ];
-  const N=70;
-  const trees=new THREE.InstancedMesh(treeGeo,treeMats,N);
+  const trees=new THREE.InstancedMesh(treeGeo,treeMats,TREE_CAP);
   const d=new THREE.Object3D();
   /* вільні зони: старт гравця, вежа, місця появи павуків */
   const clear=(x,z,r0)=>Math.hypot(x,z)>=r0&&Math.hypot(x-TOWER.x,z-TOWER.z)>=7*TOWER_SCALE&&SPIDER_SPAWNS.every(([sx,sz])=>Math.hypot(x-sx,z-sz)>=5);
-  for(let i=0;i<N;i++){
-    let x,z;do{x=rnd(-58,58);z=rnd(-58,58)}while(!clear(x,z,9));
-    const s=rnd(.26,.4);
-    d.rotation.set(0,rnd(0,6.28),0);d.scale.setScalar(s);d.position.set(x,0,z);d.updateMatrix();trees.setMatrixAt(i,d.matrix);
-    colliders.push([x,z,1.5*s]);
-    forest.push({i,x,z,s,col:colliders[colliders.length-1],hp:TREE_HITS,m:d.matrix.clone()});                                // радіус стовбура ≈ 1.5 м у вихідному масштабі
+  /* ліс: біля табору рідко, далі чимраз густіше й гайками; під деревами в глибині більше палок */
+  const irn=(a,b)=>Math.floor(rnd(a,b+1));
+  const far=r=>Math.max(0,Math.min(1,(r-10)/42)),dens=r=>{const u=far(r);return .12+.88*u*u*(3-2*u)};
+  const addTree=(x,z)=>{
+    const u=far(Math.hypot(x,z)),s=rnd(.26,.4),ry=rnd(0,6.28);
+    d.rotation.set(0,ry,0);d.scale.setScalar(s);d.position.set(x,0,z);d.updateMatrix();
+    colliders.push([x,z,1.5*s]);                                // радіус стовбура ≈ 1.5 м у вихідному масштабі
+    forest.push({i:forest.length,x,z,s,ry,k:1,col:colliders[colliders.length-1],hp:TREE_HITS,m:d.matrix.clone(),
+      litS:Math.round((.2+3.3*u)*rnd(.5,1.2)),litT:Math.random()<.25+.6*u?irn(1,2):0,lit:null});
+  };
+  for(let g=0;forest.length<TREE_START&&g<60000;g++){
+    const x=rnd(-58,58),z=rnd(-58,58),r=Math.hypot(x,z),u=far(r);
+    if(!clear(x,z,9)||Math.random()>dens(r))continue;
+    if(forest.some(t=>Math.hypot(t.x-x,t.z-z)<2.8-1.3*u))continue;      // відстань між стовбурами: 2.8 м біля табору, 1.5 м у гущавині
+    addTree(x,z);
+    if(Math.random()<.55*u)for(let k=irn(1,3);k>0&&forest.length<TREE_START;k--){      // у глибині дерева ростуть гайками
+      const a=rnd(0,6.28),q=rnd(1.5,3),cx=x+Math.cos(a)*q,cz=z+Math.sin(a)*q;
+      if(Math.abs(cx)>58||Math.abs(cz)>58||!clear(cx,cz,9)||forest.some(t=>Math.hypot(t.x-cx,t.z-cz)<1.5))continue;
+      addTree(cx,cz);
+    }
   }
+  forest.forEach((t,i)=>trees.setMatrixAt(i,t.m));trees.count=forest.length;
   trees.castShadow=true;trees.receiveShadow=true;trees.frustumCulled=false;scene.add(trees);treeMesh=trees;
   const M=26,rocks=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(.8,0),flat(0x7d847d),M);
   for(let i=0;i<M;i++){
@@ -304,7 +331,7 @@ const PALM_SIGN=1;     // якщо долоні дивляться вниз за
 function setPalm(a){for(const [n,k] of [['mixamorigLeftHand',-1],['mixamorigRightHand',1]]){let q=twq.get(n);if(!q){q=new THREE.Quaternion();twq.set(n,q)}q.setFromAxisAngle(_tw,k*a*PALM_SIGN)}}
 const P={lean:0,twist:0,roll:0,sway:0,splay:.05,aL:{},aR:{},lL:{},lR:{}};
 function resetP(){
-  Object.assign(P,{lean:.03,twist:0,roll:0,sroll:0,sway:0,splay:.05,lift:0});
+  Object.assign(P,{lean:.03,twist:0,roll:0,sroll:0,sway:0,splay:.05,lift:0,hd:0});
   Object.assign(P.aL,{swing:0,down:1.42,bend:.2,wrist:null});Object.assign(P.aR,{swing:0,down:1.42,bend:.2,wrist:null});
   Object.assign(P.lL,{thigh:0,knee:.02,ankle:0,follow:.5});Object.assign(P.lR,{thigh:0,knee:.02,ankle:0,follow:.5});
 }
@@ -315,8 +342,8 @@ function solve(){
   R('mixamorigSpine',L*.35,p.twist*.33,p.sroll*.35);
   R('mixamorigSpine1',L*.7,p.twist*.66,p.sroll*.7);
   R('mixamorigSpine2',L,p.twist,p.sroll);
-  R('mixamorigNeck',L*.55,p.twist*.25,p.sroll*.55);
-  R('mixamorigHead',L*.2,-p.twist*.15,p.sroll*.2);
+  R('mixamorigNeck',L*.55+(p.hd||0)*.4,p.twist*.25,p.sroll*.55);
+  R('mixamorigHead',L*.2+(p.hd||0),-p.twist*.15,p.sroll*.2);
   R('mixamorigLeftShoulder',L,p.twist,p.sroll);R('mixamorigRightShoulder',L,p.twist,p.sroll);
   const arm=(n,a,side)=>{
     const roll=side>0?-a.down:a.down,x0=-(p.lean+a.swing);
@@ -401,9 +428,9 @@ const ATK=[ // t, f, bend, twist, lean, down, thL, kL, thR, kR, guardSwing, guar
 ];
 const ATK_STAB=[ // випад для списа й гострої палки; влучання на .36 с, як в ударі
   [0,  .05,.22, 0,  .03,1.42, 0,  .02, 0,  .02,.03,.22],
-  [.22,.12,1.5,-.5,-.03,1.4, .05,.1,-.25,.25,.7,1.3],      // замах: лікоть відведено назад, рука зігнута, кисть біля ребер, плече назад
-  [.36,1.15,.06,.45,.32,1.25,.8,.55,-.55,.2,.35,1.1],      // різкий випад: рука випростана вперед на рівні грудей, випад ногою
-  [.46,1.15,.06,.45,.32,1.25,.8,.55,-.55,.2,.35,1.1],      // коротка витримка
+  [.22,.12,1.5,-.5,.06,1.4, .05,.1,-.25,.25,.7,1.3],      // замах: лікоть відведено назад, рука зігнута, кисть біля ребер, плече назад
+  [.36,1.65,.06,.45,-.2,1.25,.8,.55,-.55,.2,.35,1.1],      // різкий випад: рука випростана вперед на рівні грудей, випад ногою
+  [.46,1.65,.06,.45,-.2,1.25,.8,.55,-.55,.2,.35,1.1],      // коротка витримка
   [ATK_DUR,.05,.22,0,.03,1.42,0,.02,0,.02,.03,.22]
 ];
 const isStab=w=>!!w&&(w.type==='spear'||w.type==='sstick');
@@ -427,21 +454,37 @@ function poseAttack(t){
 const CRAFT_DUR=1.8;
 function poseCraft(t){
   const k=work?work.kind:'bind';
+  if(k==='skin'&&!work.arrived){poseLoco(phase,WALK);return}      // іде до точки звичайним кроком
   P.lean=.22;P.splay=.08;P.lL.thigh=.12;P.lL.knee=.25;P.lR.thigh=.12;P.lR.knee=.25;
   const act=work&&work.side==='L'?P.aL:P.aR,rest=act===P.aL?P.aR:P.aL;   // act — рука з інструментом, rest — рука з заготовкою
   if(k==='sharpen'){             // сокира водить уздовж кінця палки: рух від себе — зрізає стружку
     const w=t*9;
-    P.lean=.3;
+    P.lean=.12;
     Object.assign(rest,{swing:.62,down:1.5,bend:1.45});
     Object.assign(act,{swing:.34+.24*Math.sin(w),down:1.38-.12*Math.cos(w),bend:1.3+.22*Math.cos(w)});
+  }else if(k==='breakstick'){    // палка горизонтально в обох руках: руки трішки вгору, підіймається праве коліно, різко вниз — злам об коліно
+    const D=work.dur,up=smooth(0,.5,t),strike=smooth(.68,.8,t),rel=smooth(.9,1.4,t);
+    const sw=HOLD2.swing+.3*up-(.3*up+.5)*strike,bd=HOLD2.bend+.3*up-(.3*up+.3)*strike;
+    P.lean=.04-.14*strike;P.hd=.3*up;P.splay=.06;P.twist=0;
+    Object.assign(P.lL,{thigh:.1,knee:.2,ankle:0});
+    P.lR.thigh=(1.25*up+.12*strike);P.lR.knee=1.4*up;P.lR.ankle=-.3*up;
+    for(const arm of [P.aL,P.aR])Object.assign(arm,{swing:sw*(1-rel)+.7*rel,down:HOLD2.down*(1-rel)+1.45*rel,bend:bd*(1-rel)+1.1*rel,wrist:null});
   }else if(k==='knap'){          // дві руки зводяться перед грудьми: камінь об камінь, тричі
     const o=.5+.5*Math.cos(t*Math.PI*4),dn=1.3+.5*(1-o)*(1-o);   // o=1 — руки розведені, o=0 — удар
     Object.assign(P.aL,{swing:.5,down:dn,bend:1.4});Object.assign(P.aR,{swing:.5,down:dn,bend:1.4});
-  }else if(k==='skin'){          // нахил над тушею: одна рука тримає, друга ріже
-    const w=t*7;
-    P.lean=.62;P.lL.thigh=.3;P.lL.knee=.5;P.lR.thigh=.3;P.lR.knee=.5;
-    Object.assign(rest,{swing:.7,down:1.15,bend:.7});
-    Object.assign(act,{swing:.72+.22*Math.sin(w),down:1.1,bend:.75+.2*Math.cos(w)});
+    if(work.fire){               // біля вогнища: присідає навпочіпки, як при розборі туші, руки з камінням тягнуться до купи
+      const c=smooth(0,.35,t)*(1-smooth(work.dur-.3,work.dur,t)),m=(x,y)=>x+(y-x)*c;
+      P.lean=m(.22,-.4);P.hd=m(0,.5);P.splay=m(.08,.3);
+      for(const l of [P.lL,P.lR]){l.thigh=m(.12,1.9);l.knee=m(.25,2.35);l.ankle=m(0,.23)}
+      for(const a of [P.aL,P.aR]){a.swing=m(a.swing,1.15);a.bend=m(a.bend,1.1)}
+    }
+  }else if(k==='skin'){          // навпочіпки біля туші: глибоке присідання, спина нахилена вперед, голова вниз на тушу
+    const t0=work.t0||0,tt=Math.max(0,t-t0),end=work.dur-t0;
+    const c=smooth(0,.5,tt)*(1-smooth(end-.4,end,tt)),m=(x,y)=>x+(y-x)*c,w=tt*7;
+    P.lean=m(.03,-.5);P.hd=m(0,.55);P.splay=m(.05,.3);           // у цій системі від'ємний lean = уперед
+    for(const l of [P.lL,P.lR]){l.thigh=m(0,1.9);l.knee=m(.02,2.35);l.ankle=m(0,.23)}   // стегна вище горизонталі, коліна ~135°, стопи на землі
+    Object.assign(rest,{swing:m(0,1.55),down:m(1.42,1.3),bend:m(.2,.35)});
+    Object.assign(act,{swing:m(0,1.75+.18*Math.sin(w)),down:m(1.42,1.2),bend:m(.2,.35+.18*Math.cos(w))});
   }else{                         // в’язання: права обмотує
     const w=t*11;
     Object.assign(P.aL,{swing:.35,down:1.3,bend:1.35});
@@ -455,8 +498,9 @@ function poseCarry(t,moving){
   P.lean-=thr*.55;     // у кидку корпус подається вперед
   /* руки задано відносно тулуба, тож компенсуємо нахил: кисті лишаються перед тілом, а не тягнуться за спиною */
   const sw=.62+(.06-P.lean)+.08*Math.sin(phase*2)*(moving?1:0);
+  const dn=(carryKind==='bstone'||carryKind==='bigstone')&&!carryBody?carryDown:1.12;      // блок коротший за бревно: руки ближче до тіла
   for(const a of [P.aL,P.aR]){
-    a.swing=sw+(1.25-sw)*thr;a.down=1.12+(.15)*thr;a.bend=.62+(.15-.62)*thr;a.wrist=null;
+    a.swing=sw+(1.25-sw)*thr;a.down=dn+(.15)*thr;a.bend=.62+(.15-.62)*thr;a.wrist=null;
   }
 }
 function poseDeath(){
@@ -500,16 +544,17 @@ function playClip(s){
 function stopClip(){if(curAction){curAction.fadeOut(.15);curAction=null}}
 
 /* ---------- предмети, рюкзак, права рука ---------- */
-let BAG_SIZE=8;const STONE_MAX=20,ROPE_MAX=20,HIDE_MAX=10,BST_MAX=20;
+let BAG_SIZE=8;const STONE_MAX=20,ROPE_MAX=20,HIDE_MAX=10,BST_MAX=20,TWIG_MAX=20;
 let stones=0,equipped=null,equippedL=null,atkSide='R',near=null,stickId=0;
 const sticks=[];
 const LEAF_MAX=30;
 let leaves=0,sel=null;
-let rope=0,hides=0,bstones=0,bagMesh=null,craftRecipe=null,craftOpen=false,nearPlot=null;
-let shards=0,meat=0;const SHARD_MAX=10,MEAT_MAX=10,SHARD_CHANCE=.15;   // гострі уламки каменю й м’ясо
+let saplings=0;const SAPL_MAX=10;
+let rope=0,twigs=0,hides=0,bstones=0,bagMesh=null,craftRecipe=null,craftOpen=false,nearPlot=null;
+let shards=0,meat=0,silk=0,chitin=0,fangs=0;const SHARD_MAX=10,MEAT_MAX=10,SILK_MAX=20,CHITIN_MAX=10,FANG_MAX=10,SHARD_CHANCE=.15;   // гострі уламки каменю й м’ясо
 let work=null;                      // поточна дія в стані craft: {kind:'bind'|'sharpen'|'knap'|'skin',dur,side,n,...}
 /* бревно несуть в обох руках перед собою: поки воно в руках, інші предмети сховані, а бити/стрибати/бігти не можна */
-let carryLog=false,throwT=0,thrown=false;
+let carryLog=false,throwT=0,thrown=false,carryBody=null;   // carryBody — туша тварини в руках (використовує ті самі руки, що й бревно)
 const THROW_REL=.16,THROW_DUR=.42;
 
 /* ---------- стан гравця ---------- */
@@ -527,9 +572,9 @@ function setState(s,force){
   if(s==='attack'){
     atkDur=clips.attack?clips.attack.duration:ATK_DUR;atkHit=false;
     /* автонаведення: повертаємось до найближчого павука в межах 6 м */
-    let best=null,bd=wpn(atkSide)&&wpn(atkSide).type==='stone'?18:6;
+    let best=null,bd=wpn(atkSide)&&(wpn(atkSide).type==='stone'||wpn(atkSide).type==='twig')?18:6;
     for(const sp of spiders){if(sp.state==='dead')continue;const dx=sp.root.position.x-pos.x,dz=sp.root.position.z-pos.z,d=Math.hypot(dx,dz);if(d<bd){bd=d;best=Math.atan2(dx,dz)}}
-    if(best===null&&wpn(atkSide)&&wpn(atkSide).type==='axe'){const t=axeTree();if(t)best=Math.atan2(t.x-pos.x,t.z-pos.z)}
+    if(best===null&&wpn(atkSide)&&wpn(atkSide).type==='axe'){const t=axeTree();if(t)best=Math.atan2(t.x-pos.x,t.z-pos.z);else{const h=hewTarget();if(h)best=Math.atan2(h.x-pos.x,h.z-pos.z)}}
     if(best===null&&wpn(atkSide)&&wpn(atkSide).type==='hammer'){const b=nearBoulder();if(b)best=Math.atan2(b.x-pos.x,b.z-pos.z)}
     if(best!==null)faceYaw=best;
   }
@@ -575,8 +620,8 @@ cv.addEventListener('pointermove',e=>{
   const locked=document.pointerLockElement===cv;
   if(!locked&&(!drag||e.pointerId!==drag.id))return;
   const mx=locked?e.movementX:e.clientX-drag.x,my=locked?e.movementY:e.clientY-drag.y;
-  if(fp){yaw-=mx*.005;fpPitch=Math.max(-1.45,Math.min(1.45,fpPitch-my*.004))}
-  else{yaw-=mx*.006;pitch=Math.max(-.05,Math.min(1.1,pitch+my*.004))}
+  if(fp){yaw-=mx*.005*(placing?.4:1);fpPitch=Math.max(-1.45,Math.min(1.45,fpPitch-my*.004*(placing?.4:1)))}
+  else{yaw-=mx*.006*(placing?.4:1);pitch=Math.max(-.05,Math.min(1.1,pitch+my*.004*(placing?.4:1)))}
   if(drag){drag.x=e.clientX;drag.y=e.clientY}
 });
 const dragEnd=e=>{if(drag&&e.pointerId===drag.id)drag=null};
@@ -622,7 +667,32 @@ const towerCol=[],colMat=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});  
 let TOWER_R=0;                                       // радіус, поза яким вежу не перевіряємо
 const STEP_UP=.6,STEP_DOWN=.5,WALL_R=.38,WALL_H=[.65,1.3];   // висота сходинки, спуск без падіння, відступ від стіни, висоти променів на стіни
 const _ray=new THREE.Raycaster(),_wo=new THREE.Vector3(),_wd=new THREE.Vector3(),_wn=new THREE.Vector3();
-function groundAt(x,z,y){                            // висота опори під ногами: підлога/сходинка не вище y+STEP_UP, інакше земля
+const FLOOR_TOP=.16;
+function floorH(x,z){                                // по збудованих дошках підлоги можна ходити
+  for(const f of floors){
+    if(!f.have.plank)continue;
+    const dx=x-f.x,dz=z-f.z;if(Math.abs(dx)>2||Math.abs(dz)>2)continue;
+    const c=Math.cos(f.yaw),s=Math.sin(f.yaw),lx=dx*c-dz*s,lz=dx*s+dz*c;          // локальні осі підлоги
+    if(Math.abs(lx)>.76)continue;
+    const i=Math.round(lz/.26)+2;
+    if(i>=0&&i<f.have.plank&&Math.abs(lz-(i-2)*.26)<=.13)return FLOOR_TOP;
+  }
+  return 0;
+}
+function slabH(x,z,y){                              // по збудованому перекриттю (підлога верхнього поверху) можна ходити, якщо ти вже на його рівні, а не під ним; висота — своя в кожного перекриття
+  let best=0;
+  for(const f of slabs){
+    if(!f.have.plank)continue;
+    const dx=x-f.x,dz=z-f.z;if(Math.abs(dx)>2||Math.abs(dz)>2)continue;
+    const c=Math.cos(f.yaw),s=Math.sin(f.yaw),lx=dx*c-dz*s,lz=dx*s+dz*c;
+    if(Math.abs(lx)>.76)continue;
+    const i=Math.round(lz/.26)+2;
+    if(i>=0&&i<f.have.plank&&Math.abs(lz-(i-2)*.26)<=.13&&y>=f.top-STEP_UP&&f.top>best)best=f.top;
+  }
+  return best;
+}
+function groundAt(x,z,y){return Math.max(floorH(x,z),groundTower(x,z,y),slabH(x,z,y))}
+function groundTower(x,z,y){                            // висота опори під ногами: підлога/сходинка не вище y+STEP_UP, інакше земля
   if(!towerCol.length||Math.hypot(x-TOWER.x,z-TOWER.z)>=TOWER_R)return 0;
   _wo.set(x,y+STEP_UP,z);_wd.set(0,-1,0);_ray.set(_wo,_wd);_ray.near=0;_ray.far=y+STEP_UP+.5;
   const h=_ray.intersectObjects(towerCol,false)[0];
@@ -684,7 +754,7 @@ function makeSpider(x,z){
       case 'Spider_teeth':m=new THREE.MeshStandardMaterial({color:0x694f39,normalMap:nrm,roughness:.6});break;
       default:m=new THREE.MeshStandardMaterial({map:tex('Spinnen_Bein_tex_2.jpg'),normalMap:nrm,roughness:.5,metalness:.15});
     }
-    m.userData.base=m.emissive.clone();o.material=m;mats.push(m);
+    m.userData.base=m.emissive.clone();m.userData.base0=m.emissive.clone();o.material=m;mats.push(m);
   });
   scene.add(root);
   const mixer=new THREE.AnimationMixer(mesh),acts={};
@@ -732,8 +802,8 @@ function hitSpider(sp,dmg){
   const dx=sp.root.position.x-pos.x,dz=sp.root.position.z-pos.z,d=Math.hypot(dx,dz)||1;
   if(sp.hp<=0){
     sp.hp=0;spState(sp,'dead');sp.deadT=0;kills++;
-    if(sp.wolf)wolfDie(sp);else spPlay(sp,Math.random()<.5?'die':'die2',1,true,.1);
-    toast(`${sp.wolf?'Вовка':'Павука'} вбито · усього: ${kills}${sp.wolf?' · шкіру й м’ясо знімають ножем':''}`);
+    if(sp.wolf)wolfDie(sp);else spPlay(sp,'die2',1,true,.1);   // 'die' повертає корпус на ~60° і павук лягає головою вгору; 'die2' лишає корпус на місці, павук лягає на черево
+    toast(`${sp.wolf?'Вовка':'Павука'} вбито · усього: ${kills}${sp.wolf?' · шкіру й м’ясо знімають ножем':' · ножем можна розібрати'}`);
   }else{
     sp.kb={x:dx/d*6,z:dz/d*6};spState(sp,'hurt');
     toast(`Влучив · у ${sp.wolf?'вовка':'павука'} лишилось ${Math.round(sp.hp/(sp.maxHp||SP_HP)*100)}%`);
@@ -745,11 +815,12 @@ function respawnSpider(sp){
   while(n<20&&(Math.abs(x)>56||Math.abs(z)>56));
   x=Math.max(-56,Math.min(56,x));z=Math.max(-56,Math.min(56,z));
   p.set(x,0,z);sp.home={x,z};sp.hp=SP_HP;sp.flash=0;sp.cd=0;sp.wait=1;spState(sp,'idle');spPlay(sp,'idle',1,false,.1);
+  sp.skinned=false;sp.carried=false;for(const m of sp.mats)m.userData.base.copy(m.userData.base0);
 }
 function updateSpider(sp,dt){
   const p=sp.root.position;
   const dx=pos.x-p.x,dz=pos.z-p.z,dist=Math.hypot(dx,dz);
-  const alive=state!=='death';
+  const alive=state!=='death',reach=pos.y<1.4;                 // на вежі павук не дістає
   sp.st+=dt;sp.cd=Math.max(0,sp.cd-dt);sp.flash=Math.max(0,sp.flash-dt*3.5);
   const toPlayer=Math.atan2(dx,dz);
   switch(sp.state){
@@ -774,14 +845,14 @@ function updateSpider(sp,dt){
       if(dist>SP_ATK_RANGE){
         spPlay(sp,'run',SP_TS.run);
         spMove(sp,Math.sin(sp.yaw),Math.cos(sp.yaw),SP_SPEED.chase*(off<.9?1:.35),dt);   // на крутому повороті гальмує
-      }else if(sp.cd<=0&&off<.5){
+      }else if(sp.cd<=0&&off<.5&&reach){
         spState(sp,'attack');sp.hitDone=false;spPlay(sp,'attack',1,true,.12);
       }else spPlay(sp,'idle',1,false,.15);                                             // чекає перезарядки або довертається
       break}
     case 'attack':{
       const dur=sp.acts.attack.getClip().duration;
       if(sp.st<dur*.55)turnTo(sp,dx,dz,dt);                // стежить за гравцем, потім фіксує напрямок — можна ухилитись
-      if(!sp.hitDone&&sp.st>=dur*.72){sp.hitDone=true;if(alive&&dist<SP_HIT_RANGE)hurtPlayer(SP_DMG,p.x,p.z)}
+      if(!sp.hitDone&&sp.st>=dur*.72){sp.hitDone=true;if(alive&&reach&&dist<SP_HIT_RANGE)hurtPlayer(SP_DMG,p.x,p.z)}
       if(sp.st>=dur){sp.cd=.9;spState(sp,'chase')}
       break}
     case 'hurt':{
@@ -791,12 +862,13 @@ function updateSpider(sp,dt){
       if(sp.st>.45)spState(sp,alive?'chase':'idle');
       break}
     case 'dead':{
-      sp.deadT+=dt;
-      if(sp.deadT>5)p.y=-(sp.deadT-5)*.45;                // за кілька секунд тіло йде в землю
-      if(sp.deadT>8){p.y=0;respawnSpider(sp)}
+      if(!sp.carried)sp.deadT+=dt;
+      const keep=sp.skinned?5:40;                          // необроблена туша лежить довше: її можна розібрати ножем чи віднести
+      if(sp.deadT>keep)p.y=-(sp.deadT-keep)*.45;          // за кілька секунд тіло йде в землю
+      if(sp.deadT>keep+3){p.y=0;respawnSpider(sp)}
       break}
   }
-  sp.root.rotation.y=sp.yaw+Math.PI;
+  if(!sp.carried)sp.root.rotation.y=sp.yaw+Math.PI;      // у руках поворот задає placeCarried
   sp.mixer.update(dt);
   for(const m of sp.mats){m.emissive.copy(m.userData.base);m.emissive.r+=sp.flash*.9;m.emissive.g+=sp.flash*.1}
 }
@@ -927,16 +999,17 @@ function updateWolf(sp,dt){
       if(sp.st>.4)spState(sp,alive?'chase':'idle');
       break}
     case 'dead':{
-      sp.deadT+=dt;
-      sp.roll+=(1-sp.roll)*Math.min(1,dt*5);                   // валиться на бік
+      if(!sp.carried)sp.deadT+=dt;
+      sp.roll+=((sp.carried?0:1)-sp.roll)*Math.min(1,dt*5);                   // валиться на бік
       const keep=sp.skinned?5:40;                              // необроблена туша лежить довше: її можна обробити ножем
       if(sp.deadT>keep)p.y=-(sp.deadT-keep)*.35;
       if(sp.deadT>keep+3){p.y=0;respawnWolf(sp)}
       break}
   }
   sp.jawOpen+=(jawT-sp.jawOpen)*Math.min(1,dt*20);
-  sp.root.rotation.y=sp.yaw;
-  if(sp.state==='dead'){sp.root.rotation.z=sp.rollSide*1.5*sp.roll;if(sp.deadT<(sp.skinned?5:40))p.y=.14*sp.roll}
+  if(!sp.carried)sp.root.rotation.y=sp.yaw;
+  if(sp.carried){}
+  else if(sp.state==='dead'){sp.root.rotation.z=sp.rollSide*1.5*sp.roll;if(sp.deadT<(sp.skinned?5:40)&&!sp.carried)p.y=.14*sp.roll}
   else sp.root.rotation.z=0;
   sp.mixer.update(dt);
   if(sp.jaw&&sp.jawOpen>.01)sp.jaw.quaternion.multiply(_jq.setFromAxisAngle(JAW_AXIS,sp.jawOpen*JAW_ANG));   // щелепа після анімації
@@ -1021,7 +1094,7 @@ function update(dt){
   }else if(input.act&&onGround&&state!=='attack'&&state!=='jump')doAction();
   const attacking=state==='attack'&&stateT<atkDur;
   if(state==='attack'&&!attacking)setState(onGround?'idle':'jump',true);
-  if(carryLog&&(input.attack||input.attackL)){toast('Руки зайняті бревном — ДІЯ, щоб кинути');input.attack=input.attackL=false}
+  if(carryLog&&(input.attack||input.attackL)){toast('Руки зайняті — ДІЯ, щоб кинути');input.attack=input.attackL=false}
   if((input.attack||input.attackL)&&onGround&&!attacking&&state!=='jump'){atkSide=input.attack?'R':'L';setState('attack',true)}
   if(carryLog)input.jump=false;
   if(input.jump&&onGround&&!(state==='attack'&&stateT<atkDur)){vy=6.4;onGround=false;setState('jump',true)}
@@ -1029,19 +1102,22 @@ function update(dt){
   /* рух */
   const ox=pos.x,oz=pos.z,py=pos.y;
   let target=0;
-  if(moving&&!forced){target=carryLog?Math.min(1,m/.55)*HEAVY_V:m<.55?m/.55*WALK_V:WALK_V+(m-.55)/.45*(RUN_V-WALK_V)}
+  if(moving&&!forced){target=carryLog?Math.min(1,m/.55)*HEAVY_V*((carryKind==='bstone'||carryKind==='bigstone')&&!carryBody?.8:1):m<.55?m/.55*WALK_V:WALK_V+(m-.55)/.45*(RUN_V-WALK_V)}
   if(state==='attack')target*=.2;
+  if(placing)target*=.4;          // режим будівництва: повільний рух для точного влучання
   speedCur+=(target-speedCur)*Math.min(1,dt*10);
   if(moving&&state!=='attack'){
     const fx=-Math.sin(yaw),fz=-Math.cos(yaw),rx=Math.cos(yaw),rz=-Math.sin(yaw);
     const dx=fx*f+rx*s,dz=fz*f+rz*s,l=Math.hypot(dx,dz)||1;
     pos.x+=dx/l*speedCur*dt;pos.z+=dz/l*speedCur*dt;
-    faceYaw+=angDiff(faceYaw,Math.atan2(dx,dz))*Math.min(1,dt*12);
+    faceYaw+=angDiff(faceYaw,Math.atan2(dx,dz))*Math.min(1,dt*(placing?4:12));
   }
   if(fp&&state!=='attack')faceYaw=yaw+Math.PI;
   pos.x=Math.max(-60,Math.min(60,pos.x));pos.z=Math.max(-60,Math.min(60,pos.z));
   for(const c of colliders){
     if(c[3])continue;
+    if(c[5]&&pos.y+1.9<c[5])continue;                    // блок стіни починається вище за голову (півстіна над дверима): проходимо під ним
+    if(c[4]&&pos.y<c[4]-.3)continue;                     // колайдери стін 2-го поверху діють лише на ньому
     const dx=pos.x-c[0],dz=pos.z-c[1],r=c[2]+.35,d2=dx*dx+dz*dz;
     if(d2<r*r){const d=Math.sqrt(d2)||.001;pos.x=c[0]+dx/d*r;pos.z=c[1]+dz/d*r}
   }
@@ -1081,7 +1157,7 @@ function animate(dt){
   pivot.rotation.x+=(targetX-pivot.rotation.x)*Math.min(1,dt*(dead?5:9));
   pivot.position.y=-pivot.rotation.x*.12;
   if(mixer)mixer.update(dt);
-  if(clips[state]&&!(carryLog||throwT>0))return;
+  if(clips[state]&&!(carryLog||throwT>0)){twoMesh.visible=false;return}
   resetP();
   let snap=true;
   /* пальці: цільове стискання кисті за станом, плавно */
@@ -1113,7 +1189,7 @@ function animate(dt){
   /* після кидка рука тягнеться в поясну сумку по наступний камінь */
   for(const side of ['R','L']){
     const w0=wpn(side),rl=reload[side],arm=P['a'+side];
-    if(!(w0&&w0.type==='stone'&&rl>0&&rl<RELOAD_BACK)||state==='attack'||state==='jump'||state==='death')continue;
+    if(!(w0&&(w0.type==='stone'||w0.type==='twig')&&rl>0&&rl<RELOAD_BACK)||state==='attack'||state==='jump'||state==='death')continue;
     const w=Math.sin(Math.PI*(1-rl/RELOAD_BACK)),mix=(k,v)=>{arm[k]+=(v-arm[k])*w};
     mix('swing',-.5);mix('down',1.36);mix('bend',.85);
   }
@@ -1122,15 +1198,20 @@ function animate(dt){
     const w=Math.sin(Math.PI*Math.min(1,swap.t/SWAP_DUR));
     for(const arm of [P.aL,P.aR])for(const [k,v] of [['swing',.4],['down',1.8],['bend',1.35]])arm[k]+=(v-arm[k])*w;
   }
+  if(bothHands()&&!carryLog&&!throwT&&(state==='idle'||state==='walk'||state==='run'))holdTwo();
   applyPose(snap);
-  placeCarried();
+  placeCarried();placeTwo();
 }
 
 function frame(){
   requestAnimationFrame(frame);
   const raw=clock.getDelta(),dt=Math.min(.05,raw);
   if(model){update(dt);animate(dt)}
-  if(!hold)for(const sp of spiders)sp.wolf?updateWolf(sp,dt):updateSpider(sp,dt);
+  for(const sp of spiders){                     // далі за 20 м вороги не обробляються, далі за 50 м не малюються
+    const rp=sp.root.position,dd=Math.hypot(rp.x-pos.x,rp.z-pos.z);
+    if(dd>VIS_DIST+2){if(sp.root.visible){sp.root.visible=false;sp.hid=true}}else if(sp.hid&&sp.state!=='dead'){sp.root.visible=true;sp.hid=false}
+    if(!hold&&dd<SIM_DIST)sp.wolf?updateWolf(sp,dt):updateSpider(sp,dt);
+  }
   /* камера */
   camY+=(pos.y-camY)*(1-Math.pow(.02,dt));   // плавно, щоб стрибки не трусили камеру, а вежа/сходи — повністю враховувались
   camTarget.set(pos.x,1.25+camY,pos.z);
@@ -1157,7 +1238,10 @@ function frame(){
   renderer.render(scene,camera);
   fpsT+=raw;fpsN++;
   if(fpsT>.5){fps=Math.round(fpsN/fpsT);fpsT=0;fpsN=0;
-    $('stats').textContent=`${fps} fps · ${state}${clips[state]?' (Mixamo)':''} · убито: ${kills}`}
+    dprT+=.5;                          // автоматично знижуємо роздільність при просіданні fps, повільно повертаємо назад
+    if(dprT>=2&&fps<30&&dprCur>1){dprCur=Math.max(1,dprCur-.25);dprT=0;renderer.setPixelRatio(dprCur);renderer.setSize(innerWidth,innerHeight,false)}
+    else if(dprT>=10&&fps>=58&&dprCur<DPR_MAX){dprCur=Math.min(DPR_MAX,dprCur+.25);dprT=0;renderer.setPixelRatio(dprCur);renderer.setSize(innerWidth,innerHeight,false)}
+    $('stats').textContent=`${fps} fps · dc ${renderer.info.render.calls} · ${state}${clips[state]?' (Mixamo)':''} · убито: ${kills}`}
 }
 
 const loot=[],shots=[],falling=[];
@@ -1165,6 +1249,10 @@ const logGeo=new THREE.CylinderGeometry(.14,.16,1.15,9);
 const barkMat=new THREE.MeshStandardMaterial({color:0x5a3d22,roughness:1,flatShading:true}),
   cutMat=new THREE.MeshStandardMaterial({color:0xd2a86a,roughness:.9});
 const logMats=[barkMat,cutMat,cutMat];
+const blockGeo=new THREE.BoxGeometry(.34,.6,.34),blockMat=new THREE.MeshStandardMaterial({color:0xc9c5b8,roughness:.95,flatShading:true});
+const beamGeo=new THREE.BoxGeometry(.14,1.15,.14),beamMat=new THREE.MeshStandardMaterial({color:0xb98d57,roughness:.9,flatShading:true});   // брус: довжина по Y, переріз .14×.14
+const plankGeo=new THREE.BoxGeometry(.06,1.15,.26),plankMat=new THREE.MeshStandardMaterial({color:0xd9b27a,roughness:.9,flatShading:true});   // дошка: товщина по X (вгору), довжина по Y, ширина по Z   // будівельний блок: несеться двома руками, як бревно
+let carryKind='log',carryDown=1.12,_cpT=0,carryVar=0,carryLen=.63,carryUp=.16;   // carryDown — кут рук при блоці: самоналаштовується так, щоб долоні стискали торці блока   // що в руках: 'log' — бревно, 'bstone' — блок
 function axeTree(){              // найближче дерево перед гравцем, до якого дістає сокира
   let best=null,bd=1.8;
   for(const t of forest){
@@ -1176,11 +1264,16 @@ function axeTree(){              // найближче дерево перед �
 const axeSide=()=>equipped&&equipped.type==='axe'?'R':equippedL&&equippedL.type==='axe'?'L':null;
 function chop(t){
   t.hp--;shake=.15;
+  {const dx=pos.x-t.x,dz=pos.z-t.z,d=Math.hypot(dx,dz)||1,ux=dx/d,uz=dz/d,r=t.col[2]*.85;      // щепки летять із місця удару на стовбурі
+   const pt=new THREE.Vector3(t.x+ux*r,1+rand(0,.5),t.z+uz*r),out={x:ux,z:uz},last=t.hp<=0;
+   burst(pt,'wood',last?18:9,2.4,splinterGeo,out);burst(pt,'bark',last?8:4,1.6,chunkGeo,out)}
   if(t.hp>0)return toast(`Рубаєш дерево: ще ${t.hp}`);
   forest.splice(forest.indexOf(t),1);colliders.splice(colliders.indexOf(t.col),1);
-  treeMesh.setMatrixAt(t.i,new THREE.Matrix4().makeScale(0,0,0));treeMesh.instanceMatrix.needsUpdate=true;
+  cullTrees();
   const stump=new THREE.Mesh(new THREE.CylinderGeometry(t.col[2]*.55,t.col[2]*.7,.35,9),logMats);
   stump.position.set(t.x,.17,t.z);stump.castShadow=true;scene.add(stump);
+  stumps.push({x:t.x,z:t.z,mesh:stump,t:0,wait:rand(STUMP_WAIT[0],STUMP_WAIT[1]),sap:null,sapT:0});      // з пенька згодом проросте саджанець
+  if(t.lit)for(const it of t.lit)it.owner=null;{const gi=growing.indexOf(t);if(gi>=0)growing.splice(gi,1)}
   /* копія дерева падає від гравця */
   const dir=Math.atan2(t.x-pos.x,t.z-pos.z),g=new THREE.Group(),m=new THREE.Mesh(treeMesh.geometry,treeMesh.material);
   t.m.decompose(m.position,m.quaternion,m.scale);m.position.set(0,0,0);m.castShadow=true;g.add(m);
@@ -1194,7 +1287,73 @@ function drop(type,f,dist,side){
   const fx=Math.sin(f.dir),fz=Math.cos(f.dir);
   it.g.position.set(Math.max(-59,Math.min(59,f.x+fx*dist+fz*side)),0,Math.max(-59,Math.min(59,f.z+fz*dist-fx*side)));
 }
+let _cullT=0;
+function cullTrees(){                // інстанс-меш дерев не відсікається по кадру, тому лишаємо в ньому лише дерева в межах видимості
+  if(!treeMesh)return;let j=0;
+  for(const t of forest)if(Math.hypot(t.x-pos.x,t.z-pos.z)<VIS_DIST+6)treeMesh.setMatrixAt(j++,t.m);
+  treeMesh.count=j;treeMesh.instanceMatrix.needsUpdate=true;
+}
+const _o3=new THREE.Object3D();
+function setTreeM(t){_o3.rotation.set(0,t.ry||0,0);_o3.scale.setScalar(t.s*t.k);_o3.position.set(t.x,0,t.z);_o3.updateMatrix();t.m.copy(_o3.matrix)}
+const treeSpotBusy=(x,z,rad)=>Math.hypot(x-pos.x,z-pos.z)<1.2||Math.hypot(x-TOWER.x,z-TOWER.z)<9||colliders.some(c=>Math.hypot(x-c[0],z-c[1])<c[2]+rad)||floors.some(f=>Math.hypot(f.x-x,f.z-z)<1.7);
+function plantTree(x,z,s,k0){          // нове дерево розміром k0 від повного; далі дорощується за TREE_GROW с
+  if(forest.length>=TREE_CAP)return null;
+  colliders.push([x,z,1.5*s*k0]);
+  const t={i:forest.length,x,z,s,ry:rand(0,6.28),k:k0,col:colliders[colliders.length-1],hp:TREE_HITS,m:new THREE.Matrix4(),litS:irand(1,3),litT:irand(0,1),lit:null};
+  setTreeM(t);forest.push(t);growing.push(t);cullTrees();return t;
+}
+function updateGrowth(dt){
+  for(let i=growing.length-1;i>=0;i--){
+    const t=growing[i];t.k=Math.min(1,t.k+dt/TREE_GROW*.8);
+    setTreeM(t);t.col[2]=1.5*t.s*t.k;
+    if(t.k>=1)growing.splice(i,1);
+  }
+}
+function spawnSapling(st){             // саджанець на пеньку: збирається як юка, а якщо не зібрати — виросте в дерево
+  addLoot('sapling',false);const it=loot[loot.length-1];
+  it.once=true;it.stump=st;
+  it.m.geometry=treeMesh.geometry;it.m.material=treeMesh.material;it.m.rotation.set(0,rand(0,6.28),0);it.m.scale.setScalar(SAP_S0);
+  it.g.position.set(st.x,.3,st.z);it.g.visible=true;it.wait=0;
+  st.sap=it;st.sapT=0;
+}
+function updateStumps(dt){
+  for(let i=stumps.length-1;i>=0;i--){
+    const st=stumps[i];
+    if(!st.sap){st.t+=dt;if(st.t>=st.wait&&Math.hypot(st.x-pos.x,st.z-pos.z)>1.2)spawnSapling(st);continue}
+    if(!loot.includes(st.sap)){st.sap=null;st.t=0;st.wait=rand(STUMP_WAIT[0],STUMP_WAIT[1])*1.5;continue}
+    st.sapT+=dt;st.sap.m.scale.setScalar(SAP_S0+(SAP_S1-SAP_S0)*Math.min(1,st.sapT/SAPLING_GROW));
+    if(st.sapT>=SAPLING_GROW&&!treeSpotBusy(st.x,st.z,.7)){
+      const s=rand(.26,.4),t=plantTree(st.x,st.z,s,SAP_S1/s);
+      if(t){const it=st.sap;scene.remove(it.g);loot.splice(loot.indexOf(it),1);if(near===it)near=null;scene.remove(st.mesh);st.mesh.geometry.dispose();stumps.splice(i,1)}
+    }
+  }
+}
+function spawnLitter(t){               // палки й маленькі палки навколо дерева; чим далі від табору, тим їх більше
+  t.lit=[];
+  const mk=type=>{
+    addLoot(type,false);const it=loot[loot.length-1];it.once=true;it.owner=t;
+    const a=rand(0,6.28),r=t.col[2]+rand(.6,3.2);
+    it.g.position.set(Math.max(-59,Math.min(59,t.x+Math.cos(a)*r)),0,Math.max(-59,Math.min(59,t.z+Math.sin(a)*r)));
+    it.g.rotation.y=rand(0,6.28);t.lit.push(it);
+  };
+  for(let k=0;k<t.litS;k++)mk('stick');
+  for(let k=0;k<t.litT;k++)mk('twig');
+}
+function despawnLitter(t){             // гравець далеко: непідібране прибираємо (лишок зберігається в дереві)
+  for(const it of t.lit){const i=loot.indexOf(it);if(i<0)continue;loot.splice(i,1);scene.remove(it.g);if(it.type==='stick')it.m.geometry.dispose();if(near===it)near=null}
+  t.lit=null;
+}
+function updateLitter(){
+  let n=0;for(const it of loot)if(it.owner)n++;
+  for(const t of forest){
+    const d=Math.hypot(t.x-pos.x,t.z-pos.z);
+    if(t.lit){if(d>LIT_OFF)despawnLitter(t)}
+    else if(d<LIT_ON&&(t.litS>0||t.litT>0)&&n<LIT_MAX){spawnLitter(t);n+=t.litS+t.litT}
+  }
+}
 function updateTrees(dt){
+  updateGrowth(dt);updateStumps(dt);
+  _cullT-=dt;if(_cullT<=0){_cullT=growing.length?.08:.3;cullTrees();updateLitter()}
   for(let i=falling.length-1;i>=0;i--){
     const f=falling[i];f.t+=dt;
     f.g.quaternion.setFromAxisAngle(f.axis,Math.min(1,(f.t/1.4)**2)*Math.PI/2);
@@ -1203,7 +1362,8 @@ function updateTrees(dt){
     const nl=irand(2,3),ns=irand(3,5);
     for(let k=0;k<nl;k++)drop('log',f,1.4+k*1.3,rand(-.4,.4));
     for(let k=0;k<ns;k++)drop('stick',f,rand(1,5),rand(-1.5,1.5));
-    toast(`Випало: бревна ×${nl}, палки ×${ns}`);
+    const nt=irand(2,3);for(let k=0;k<nt;k++)drop('twig',f,rand(.8,4.5),rand(-1.8,1.8));
+    toast(`Випало: бревна ×${nl}, палки ×${ns}, маленькі палки ×${nt} купки`);
   }
 }
 const yuccaMat=new THREE.MeshStandardMaterial({color:0x8fb37a,roughness:.85,flatShading:true});
@@ -1256,6 +1416,34 @@ function makeStick(){
   const dmg=irand(38,62),max=irand(17,23);
   return {type:'stick',id:++stickId,dmg,max,dur:max,reach:+rand(3.6,4.6).toFixed(1),name:stickName(dmg)};
 }
+/* будівельні блоки лишаються однією формою; великі камені: 16 різних природних форм (брили, плити, клини) */
+const blockVars=[blockGeo];blockGeo.computeBoundingBox();blockGeo.userData.len=.6;
+const rockMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,flatShading:true});
+const ROCK_COLS=[0x8e9088,0x9b9082,0x7d8084,0x8c7f72,0x7f8872,0x9a958c,0x6f6f72,0x927f6c].map(c=>new THREE.Color(c));
+function makeRockGeo(i){
+  const g=new THREE.IcosahedronGeometry(1,2),p=g.attributes.position,arch=i%4,jit=new Map(),pw=[5,2.3,4.2,3.2][arch];   // 0 брила, 1 валун, 2 плита, 3 клин
+  const hy=rand(.23,.3),hx=arch===2?rand(.1,.13):rand(.15,.21),hz=arch===2?rand(.2,.26):rand(.16,.22);   // довга вісь Y — між долонями
+  const cuts=[];for(let c=0,n=arch===1?1:irand(3,5);c<n;c++)cuts.push([new THREE.Vector3(rand(-1,1),rand(-1,1),rand(-1,1)).normalize(),rand(.7,.86)]);   // зколи: плоскі грані
+  const ph=[rand(0,6.28),rand(0,6.28),rand(0,6.28)],v=new THREE.Vector3();
+  for(let k=0;k<p.count;k++){
+    v.set(p.getX(k),p.getY(k),p.getZ(k));
+    const key=v.x.toFixed(3)+','+v.y.toFixed(3)+','+v.z.toFixed(3);
+    if(!jit.has(key))jit.set(key,rand(-.09,.09));
+    const e=Math.pow(Math.pow(Math.abs(v.x),pw)+Math.pow(Math.abs(v.y),pw)+Math.pow(Math.abs(v.z),pw),-1/pw);   // від кулі до «кубика»
+    v.multiplyScalar(e*(1+jit.get(key)+.07*Math.sin(3*v.x+ph[0])+.06*Math.sin(4*v.y+ph[1])));
+    if(arch===3){const t=(v.y+1)/2;v.x*=1-.35*t;v.z*=1-.45*t}
+    for(const [nv,d] of cuts){const t=v.dot(nv);if(t>d)v.addScaledVector(nv,-(t-d))}
+    p.setXYZ(k,v.x*hx,v.y*hy,v.z*hz);
+  }
+  const base=ROCK_COLS[irand(0,ROCK_COLS.length-1)],col=new Float32Array(p.count*3);
+  for(let k=0;k<p.count;k+=3){const sh=rand(.86,1.06);for(let q=0;q<3;q++){col[(k+q)*3]=base.r*sh;col[(k+q)*3+1]=base.g*sh;col[(k+q)*3+2]=base.b*sh}}
+  g.setAttribute('color',new THREE.BufferAttribute(col,3));
+  g.computeVertexNormals();g.computeBoundingBox();
+  const c=g.boundingBox.getCenter(new THREE.Vector3());g.translate(-c.x,-c.y,-c.z);g.computeBoundingBox();
+  g.scale(1,.5/(g.boundingBox.max.y-g.boundingBox.min.y),1);g.computeBoundingBox();      // усі камені однакової довжини між долонями
+  g.userData.len=g.boundingBox.max.y-g.boundingBox.min.y;return g;
+}
+const rockVars=Array.from({length:16},(_,i)=>makeRockGeo(i));
 function placeLoot(it,near0){
   let x,z,n=0;
   do{if(near0){const a=rand(0,6.28),r=rand(2.5,7);x=Math.cos(a)*r;z=Math.sin(a)*r}else{x=rand(-40,40);z=rand(-40,40)}n++}
@@ -1263,18 +1451,21 @@ function placeLoot(it,near0){
   it.g.position.set(x,0,z);it.g.visible=true;it.wait=0;
   if(it.type==='stick')it.m.geometry=makeStickGeo();   // щоразу нова форма
 }
-function addLoot(type,near0){
-  const g=new THREE.Group(),m=new THREE.Mesh(type==='yucca'?makeYuccaGeo():type==='log'?logGeo:type==='hide'?hideGeo:type==='bstone'?bstoneGeo:type==='shard'?shardGeo:type==='meat'?meatGeo:stoneGeo,type==='stone'?stoneMat:type==='yucca'?yuccaMat:type==='log'?logMats:type==='hide'?hideMat:type==='bstone'?bstoneMat:type==='shard'?shardMat:type==='meat'?meatMat:stickMat);
-  if(type==='stone')m.position.y=.07;else if(type==='hide'||type==='bstone')m.position.y=.08;else if(type==='shard'||type==='meat')m.position.y=.05;else if(type==='log'){m.position.y=.15;m.rotation.set(0,rand(0,6.28),Math.PI/2,'YXZ')}else if(type==='stick'){m.position.y=.05;m.rotation.set(0,rand(0,6.28),Math.PI/2,'YXZ')}
+function addLoot(type,near0,vr){
+  const bv=vr!=null?vr:irand(0,(type==='bigstone'?rockVars:blockVars).length-1);
+  const g=new THREE.Group(),m=new THREE.Mesh(type==='twig'?twigPileGeo:type==='yucca'?makeYuccaGeo():type==='log'?logGeo:type==='plank'?plankGeo:type==='beam'?beamGeo:type==='hide'?hideGeo:type==='bstone'?blockVars[bv]:type==='bigstone'?rockVars[bv]:type==='shard'?shardGeo:type==='meat'?meatGeo:type==='silk'?silkGeo:type==='chitin'?chitinGeo:type==='fang'?fangGeo:stoneGeo,type==='stone'?stoneMat:type==='twig'?stickMat:type==='yucca'?yuccaMat:type==='log'?logMats:type==='plank'?plankMat:type==='beam'?beamMat:type==='hide'?hideMat:type==='bstone'?bstoneMat:type==='bigstone'?rockMat:type==='shard'?shardMat:type==='meat'?meatMat:type==='silk'?silkMat:type==='chitin'?chitinMat:type==='fang'?fangMat:stickMat);
+  if(type==='stone')m.position.y=.07;else if(type==='hide')m.position.y=.08;else if(type==='bstone'||type==='bigstone'){m.position.y=Math.max(.1,(type==='bigstone'?rockVars:blockVars)[bv].boundingBox.max.x*.9);m.rotation.set(0,rand(0,6.28),Math.PI/2,'YXZ')}else if(type==='shard'||type==='meat'||type==='silk'||type==='chitin'||type==='fang')m.position.y=.05;else if(type==='beam'){m.position.y=.07;m.rotation.set(0,rand(0,6.28),Math.PI/2,'YXZ')}else if(type==='plank'){m.position.y=.03;m.rotation.set(0,rand(0,6.28),Math.PI/2,'YXZ')}else if(type==='log'){m.position.y=.15;m.rotation.set(0,rand(0,6.28),Math.PI/2,'YXZ')}else if(type==='stick'){m.position.y=.05;m.rotation.set(0,rand(0,6.28),Math.PI/2,'YXZ')}else if(type==='twig'){m.position.y=.025;m.rotation.y=rand(0,6.28)}
   m.castShadow=true;
   const r=new THREE.Mesh(glowGeo,glowMat);r.rotation.x=-Math.PI/2;r.position.y=.02;
   g.add(m,r);scene.add(g);
-  const it={type,g,m,wait:0};loot.push(it);placeLoot(it,near0);
+  const it={type,g,m,wait:0,bv};loot.push(it);placeLoot(it,near0);
 }
 function initItems(){
   for(let i=0;i<36;i++)addLoot('stone',i<8);
   for(let i=0;i<14;i++)addLoot('stick',i<3);
+  for(let i=0;i<18;i++)addLoot('twig',i<5);      // маленькі палки: купки по кілька штук
   for(let i=0;i<24;i++)addLoot('yucca',i<4);
+  for(let i=0;i<10;i++)addLoot('bigstone',i<3);      // великі камені просто на карті
   /* предмет у правій долоні: орієнтацію рахуємо з вихідної пози скелета */
   holder.updateMatrixWorld(true);
   for(const [side,bn] of [['R','mixamorigRightHand'],['L','mixamorigLeftHand']]){
@@ -1300,33 +1491,50 @@ function initItems(){
   const pouchL=pouch.clone();pouchL.position.set(19,0,-3).applyQuaternion(hq);hb.add(pouchL);
   refreshInv();
 }
-const cells=()=>sticks.length+(stones?1:0)+(leaves?1:0)+(rope?1:0)+(hides?1:0)+(bstones?1:0)+(shards?1:0)+(meat?1:0);
+const nst=(n,m)=>Math.ceil(n/m);      // скільки клітинок займає стек: повний стек відкриває наступний
+const cells=()=>sticks.length+nst(twigs,TWIG_MAX)+nst(stones,STONE_MAX)+nst(leaves,LEAF_MAX)+nst(rope,ROPE_MAX)+nst(hides,HIDE_MAX)+nst(bstones,BST_MAX)+nst(shards,SHARD_MAX)+nst(meat,MEAT_MAX)+nst(silk,SILK_MAX)+nst(chitin,CHITIN_MAX)+nst(fangs,FANG_MAX)+nst(saplings,SAPL_MAX);
+const room=(n,m)=>m*(nst(n,m)+BAG_SIZE-cells())-n;      // скільки ще влізе: решта стека + вільні клітинки
 function pickUp(){
   if(!near||state==='death')return;
   const it=near;
   if(it.type==='stone'){
-    if(stones>=STONE_MAX||(!stones&&cells()>=BAG_SIZE))return toast('Для каміння немає місця');
+    if(room(stones,STONE_MAX)<1)return toast('Для каміння немає місця');
     stones++;toast(`Камінь у рюкзаку (${stones})`);
     if(!equipped)equipped={type:'stone'};
   }else if(it.type==='yucca'){
-    if(leaves>=LEAF_MAX||(!leaves&&cells()>=BAG_SIZE))return toast('Для листя немає місця');
-    const n=Math.min(irand(2,4),LEAF_MAX-leaves);leaves+=n;toast(`Листя юки +${n} (${leaves})`);
+    if(room(leaves,LEAF_MAX)<1)return toast('Для листя немає місця');
+    const n=Math.min(irand(2,4),room(leaves,LEAF_MAX));leaves+=n;toast(`Листя юки +${n} (${leaves})`);
+  }else if(it.type==='sapling'){
+    if(room(saplings,SAPL_MAX)<1)return toast('Для саджанців немає місця');
+    saplings++;toast(`Саджанець +1 (${saplings}). Посади його в оброблену мотикою землю`);
+    if(it.stump){const st=it.stump;st.sap=null;st.t=0;st.wait=rand(STUMP_WAIT[0],STUMP_WAIT[1])*1.5}      // пеньок проросте ще раз, але не скоро
+  }else if(it.type==='twig'){
+    if(room(twigs,TWIG_MAX)<1)return toast('Для маленьких паличок немає місця');
+    const n=Math.min(irand(2,4),room(twigs,TWIG_MAX));twigs+=n;toast(`Маленькі палки +${n} (${twigs})`);
+    if(!equipped)equipped=TWIG;      // як камінь і велика палка: лише в порожню праву руку
   }else if(it.type==='hide'){
-    if(hides>=HIDE_MAX||(!hides&&cells()>=BAG_SIZE))return toast('Для шкіри немає місця');
+    if(room(hides,HIDE_MAX)<1)return toast('Для шкіри немає місця');
     hides++;toast(`Шкіра у рюкзаку (${hides})`);
-  }else if(it.type==='bstone'){
-    if(bstones>=BST_MAX||(!bstones&&cells()>=BAG_SIZE))return toast('Для будівельних каменів немає місця');
-    bstones++;toast(`Будівельний камінь (${bstones})`);
   }else if(it.type==='shard'){
-    if(shards>=SHARD_MAX||(!shards&&cells()>=BAG_SIZE))return toast('Для уламків немає місця');
+    if(room(shards,SHARD_MAX)<1)return toast('Для уламків немає місця');
     shards++;toast(`Гострий уламок (${shards})`);
+  }else if(it.type==='silk'){
+    if(room(silk,SILK_MAX)<1)return toast('Для павутиння немає місця');
+    silk++;toast(`Павутиння (${silk})`);
+  }else if(it.type==='chitin'){
+    if(room(chitin,CHITIN_MAX)<1)return toast('Для хітину немає місця');
+    chitin++;toast(`Хітинова пластина (${chitin})`);
+  }else if(it.type==='fang'){
+    if(room(fangs,FANG_MAX)<1)return toast('Для ікл немає місця');
+    fangs++;toast(`Отруйне ікло (${fangs})`);
   }else if(it.type==='meat'){
-    if(meat>=MEAT_MAX||(!meat&&cells()>=BAG_SIZE))return toast('Для м’яса немає місця');
+    if(room(meat,MEAT_MAX)<1)return toast('Для м’яса немає місця');
     meat++;toast(`М’ясо у рюкзаку (${meat})`);
-  }else if(it.type==='log'){
+  }else if(it.type==='log'||it.type==='bstone'||it.type==='bigstone'||it.type==='plank'||it.type==='beam'){
     if(state==='attack'||state==='craft'||state==='jump')return;
     stowHands();carryLog=true;thrown=false;throwT=0;
-    toast('Взяв бревно двома руками. ДІЯ — кинути');
+    carryKind=it.type;carryDown=it.type==='bigstone'?1.45:1.12;_cpT=0;carryVar=it.bv||0;carryUp=it.type==='bigstone'?Math.max(.08,Math.min(.16,rockVars[carryVar].boundingBox.max.x*.7)):.16;carryLen=it.type==='bstone'?blockVars[carryVar].userData.len+.03:it.type==='bigstone'?rockVars[carryVar].userData.len+.02:.63;carryMesh.geometry=carryKind==='log'?logGeo:carryKind==='plank'?plankGeo:carryKind==='beam'?beamGeo:carryKind==='bigstone'?rockVars[carryVar]:blockVars[carryVar];carryMesh.material=carryKind==='log'?logMats:carryKind==='plank'?plankMat:carryKind==='beam'?beamMat:carryKind==='bigstone'?rockMat:blockMat;
+    toast(carryKind==='log'?'Взяв бревно двома руками. ДІЯ — кинути':carryKind==='beam'?'Взяв брус двома руками. ДІЯ — кинути':carryKind==='plank'?'Взяв дошку двома руками. ДІЯ — кинути':carryKind==='bigstone'?'Взяв великий камінь двома руками. ДІЯ — кинути':'Взяв блок двома руками. ДІЯ — кинути');
     it.g.visible=false;it.wait=0;near=null;
     scene.remove(it.g);loot.splice(loot.indexOf(it),1);
     setState(state,true);refreshInv();return;
@@ -1336,50 +1544,104 @@ function pickUp(){
     toast(`${st.name}: шкода ${st.dmg}, дальність ${st.reach} м, міцність ${st.dur}`);
     if(!equipped)equipped=st;
   }
+  if(it.owner){const o=it.owner;if(it.type==='stick')o.litS--;else if(it.type==='twig')o.litT--;if(o.lit){o.lit=o.lit.filter(q=>q!==it);if(!o.lit.length)o.lit=null}}
   it.g.visible=false;it.wait=30;near=null;
   if(it.once){scene.remove(it.g);loot.splice(loot.indexOf(it),1)}refreshInv();
 }
 /* ---------- бревно в руках ---------- */
 const carryMesh=new THREE.Mesh(logGeo,logMats);carryMesh.castShadow=true;carryMesh.visible=false;scene.add(carryMesh);
 const tossed=[];
+const twoMesh=new THREE.Mesh(new THREE.BufferGeometry(),stickMat);twoMesh.castShadow=true;twoMesh.visible=false;scene.add(twoMesh);
+function placeTwo(){               // велика палка в обох руках лежить між кистями, кінці в долонях
+  const st=equipped,bh=bothHands()&&state!=='death'&&!carryLog;
+  const on=bh&&(state==='idle'||state==='walk'||state==='run'||(state==='craft'&&!!work&&work.kind==='breakstick'));
+  twoMesh.visible=on;
+  if(bh&&hand.R)hand.R.stick.visible=!on;
+  if(!on||!hand.R)return;
+  holder.updateMatrixWorld(true);
+  hand.L.stone.getWorldPosition(_pa);hand.R.stone.getWorldPosition(_pb);
+  _dir.subVectors(_pb,_pa);const span=_dir.length();if(span<1e-4)return;_dir.divideScalar(span);
+  if(twoMesh.geometry!==st.geo){twoMesh.geometry=st.geo;if(!st.geo.boundingBox)st.geo.computeBoundingBox()}
+  const bb=st.geo.boundingBox,len=Math.max(.3,bb.max.y-bb.min.y);
+  twoMesh.scale.set(1,(span+.18)/len,1);
+  twoMesh.position.addVectors(_pa,_pb).multiplyScalar(.5);
+  twoMesh.quaternion.setFromUnitVectors(_up,_dir);
+}
 const _pa=new THREE.Vector3(),_pb=new THREE.Vector3(),_dir=new THREE.Vector3(),_up=new THREE.Vector3(0,1,0);
 function stowHands(){            // усе, що було в руках, ховаємо в рюкзак (предмети лишаються в комірках)
   swap=null;equipped=null;equippedL=null;reload.R=reload.L=0;$('inv').style.display='none';
 }
 const CARRY_FWD=.03,CARRY_UP=.16;   // зсув бревна від центру між долонями (м), щоб кисті не лізли всередину
 function placeCarried(){         // бревно лежить на долонях: позиція — між кистями, вісь — уздовж лінії кистей
-  const show=carryLog&&state!=='death';carryMesh.visible=show;
+  const show=carryLog&&state!=='death';carryMesh.visible=show&&!carryBody;
   if(!show||!hand.R)return;
   holder.updateMatrixWorld(true);
   hand.L.stone.getWorldPosition(_pa);hand.R.stone.getWorldPosition(_pb);
-  _dir.subVectors(_pb,_pa);if(_dir.lengthSq()<1e-6)return;_dir.normalize();
+  _dir.subVectors(_pb,_pa);if(_dir.lengthSq()<1e-6)return;
+  if((carryKind==='bstone'||carryKind==='bigstone')&&!carryBody&&carryLog&&throwT===0){      // підгоняємо відстань між кистями під довжину блока (більший кут down = руки ближче до тіла)
+    const nt=performance.now(),cdt=Math.min(.05,(nt-_cpT)/1000||.016);_cpT=nt;
+    const err=_dir.length()-carryLen;carryDown=Math.max(.7,Math.min(1.9,carryDown+err*cdt*8));
+  }
+  _dir.normalize();
   carryMesh.position.addVectors(_pa,_pb).multiplyScalar(.5);
-  carryMesh.position.y+=CARRY_UP;carryMesh.position.x+=Math.sin(faceYaw)*CARRY_FWD;carryMesh.position.z+=Math.cos(faceYaw)*CARRY_FWD;
-  carryMesh.quaternion.setFromUnitVectors(_up,_dir);
+  carryMesh.position.y+=carryUp;carryMesh.position.x+=Math.sin(faceYaw)*CARRY_FWD;carryMesh.position.z+=Math.cos(faceYaw)*CARRY_FWD;
+  _by.copy(_dir);_bx.set(0,1,0).addScaledVector(_dir,-_dir.y).normalize();_bz.crossVectors(_bx,_by);   // блок всегда верхом догори, не крутиться вдовж власної осі при повороті персонажа
+  carryMesh.quaternion.setFromRotationMatrix(_bm.makeBasis(_bx,_by,_bz));
+  if(carryBody){      // туша лежить поперек рук: центр тіла (не точка прив'язки моделі) опиняється в потрібному місці
+    const sp=carryBody,o=sp.cOff||{lx:0,ly:0,lz:0},fx=Math.sin(faceYaw),fz=Math.cos(faceYaw);
+    const hl=Math.hypot(_dir.x,_dir.z)||1,dx=_dir.x/hl,dz=_dir.z/hl;      // горизонтальна вісь від лівої кисті до правої
+    sp.yaw=Math.atan2(dx,dz);
+    let cx,cy,cz;
+    if(sp.wolf){          // лапами вниз, трохи зсунутий до лівої руки
+      _bz.set(dx,0,dz);                                   // вісь тіла; верх вовка нахилений до гравця (крен довкола осі)
+      const ca=Math.cos(WOLF_CARRY_LEAN),sa=Math.sin(WOLF_CARRY_LEAN);
+      _by.set(-fx*sa,ca,-fz*sa);_by.addScaledVector(_bz,-_by.dot(_bz)).normalize();
+      _bx.crossVectors(_by,_bz);
+      sp.root.quaternion.setFromRotationMatrix(_bm.makeBasis(_bx,_by,_bz));
+      sp.root.quaternion.multiply(_bq.setFromAxisAngle(_bx.set(1,0,0),WOLF_CARRY_PITCH));   // голова вниз
+      cx=carryMesh.position.x+fx*.12-dx*.18;cz=carryMesh.position.z+fz*.12-dz*.18;cy=carryMesh.position.y+.05-WOLF_CARRY_DROP;
+    }else{                // павук: спиною до гравця, черевом уперед; голова повернена до гравця, хвіст лишається на місці
+      const cph=Math.cos(SP_CARRY_TURN),sph=Math.sin(SP_CARRY_TURN),sc=SP_CARRY_SCALE;
+      const hx=dx*cph-fx*sph,hz=dz*cph-fz*sph;              // нова вісь «хвіст → голова»: від осі рук до гравця
+      sp.yaw=Math.atan2(hx,hz);sp.root.scale.setScalar(sc);
+      _bz.set(-hx,0,-hz);                                  // модель дивиться в −Z, тож голова йде вздовж осі
+      const ca=Math.cos(SP_CARRY_LEAN),sa=Math.sin(SP_CARRY_LEAN);
+      _by.set(-fx*ca,-sa,-fz*ca);_by.addScaledVector(_bz,-_by.dot(_bz)).normalize();   // спина дивиться на гравця, верх павука нахилений до нього
+      _bx.crossVectors(_by,_bz);
+      sp.root.quaternion.setFromRotationMatrix(_bm.makeBasis(_bx,_by,_bz));
+      const L=SP_HALF_LEN*sc;                              // хвіст: центр − L·dir; після повороту центр = хвіст + L·dir'
+      cx=carryMesh.position.x+fx*SP_CARRY_FWD+L*(hx-dx);cz=carryMesh.position.z+fz*SP_CARRY_FWD+L*(hz-dz);cy=carryMesh.position.y+.15-SP_CARRY_DROP;
+    }
+    _v3.set(o.lx,o.ly,o.lz).multiplyScalar(sp.wolf?1:SP_CARRY_SCALE).applyQuaternion(sp.root.quaternion);
+    sp.root.position.set(cx-_v3.x,Math.max(0,cy-_v3.y),cz-_v3.z);
+  }
 }
 function spawnToss(from,vx,vz,vy){
-  const m=new THREE.Mesh(logGeo,logMats);m.castShadow=true;m.position.copy(from);m.quaternion.copy(carryMesh.quaternion);scene.add(m);
-  tossed.push({m,v:new THREE.Vector3(vx,vy,vz),spin:0,q0:carryMesh.quaternion.clone(),axis:_up.clone().applyQuaternion(carryMesh.quaternion)});   // обертання навколо власної осі
+  const m=new THREE.Mesh(carryMesh.geometry,carryMesh.material);m.castShadow=true;m.position.copy(from);m.quaternion.copy(carryMesh.quaternion);scene.add(m);
+  tossed.push({m,kind:carryKind,vr:carryVar,v:new THREE.Vector3(vx,vy,vz),spin:0,q0:carryMesh.quaternion.clone(),axis:_up.clone().applyQuaternion(carryMesh.quaternion)});   // обертання навколо власної осі
 }
 function releaseLog(){           // кидок уперед перед собою
   thrown=true;carryLog=false;
+  if(carryBody){dropBody();toast('Поклав тушу');return}
   const fx=Math.sin(faceYaw),fz=Math.cos(faceYaw);
   carryMesh.visible=false;
   const from=carryMesh.position.clone();   // позиція з останнього кадру: бревно вилітає з рук
-  spawnToss(from,fx*3.6,fz*3.6,1.6);
-  toast('Кинув бревно');
+  const blk=carryKind==='bstone'||carryKind==='bigstone',sp=blk?1.3:carryKind==='plank'||carryKind==='beam'?2.2:3.6;      // важкий блок падає поряд, а не літає
+  spawnToss(from,fx*sp,fz*sp,blk?.8:carryKind==='plank'||carryKind==='beam'?1.2:1.6);
+  toast(carryKind==='log'?'Кинув бревно':carryKind==='beam'?'Кинув брус':carryKind==='plank'?'Кинув дошку':carryKind==='bigstone'?'Кинув камінь':'Кинув блок');
 }
 function dropLogNow(){           // миттєво (смерть): бревно лягає перед гравцем
   carryLog=false;throwT=0;thrown=true;carryMesh.visible=false;
-  landLog(pos.x+Math.sin(faceYaw)*.9,pos.z+Math.cos(faceYaw)*.9,faceYaw);
+  if(carryBody){dropBody();return}
+  landLog(pos.x+Math.sin(faceYaw)*.9,pos.z+Math.cos(faceYaw)*.9,faceYaw,carryKind,carryVar);
 }
-function landLog(x,z,yaw){
+function landLog(x,z,yaw,kind='log',vr){
   x=Math.max(-59,Math.min(59,x));z=Math.max(-59,Math.min(59,z));
   for(const c of colliders){          // не лягає всередину дерева: відсуваємо від стовбура
     const dx=x-c[0],dz=z-c[1],d=Math.hypot(dx,dz),r=c[2]+.5;
     if(d<r){if(d>.001){x=c[0]+dx/d*r;z=c[1]+dz/d*r}else x=c[0]+r}
   }
-  addLoot('log',false);
+  addLoot(kind,false,vr);
   const it=loot[loot.length-1];it.once=true;it.g.position.set(x,0,z);it.m.rotation.set(0,yaw,Math.PI/2,'YXZ');
 }
 function updateLog(dt){
@@ -1389,11 +1651,11 @@ function updateLog(dt){
     if(throwT>=THROW_DUR){throwT=0;if(state==='idle'||state==='walk'||state==='run')setState(state,true)}
   }
   for(let i=tossed.length-1;i>=0;i--){
-    const b=tossed[i];b.v.y-=9*dt;b.m.position.addScaledVector(b.v,dt);b.spin+=dt*7;
+    const b=tossed[i];b.v.y-=9*dt;b.m.position.addScaledVector(b.v,dt);b.spin+=dt*(b.kind==='log'?7:0);
     b.m.quaternion.setFromAxisAngle(b.axis,b.spin).multiply(b.q0);
     if(b.m.position.y<=.15&&b.v.y<0){
-      scene.remove(b.m);tossed.splice(i,1);shake=Math.max(shake,.12);
-      landLog(b.m.position.x,b.m.position.z,faceYaw);
+      scene.remove(b.m);tossed.splice(i,1);shake=Math.max(shake,(b.kind==='bstone'||b.kind==='bigstone')?.22:.12);
+      landLog(b.m.position.x,b.m.position.z,faceYaw,b.kind,b.vr);
     }
   }
 }
@@ -1409,17 +1671,22 @@ function moveAcross(){             // предмет переходить в і�
   setHand(swap.side==='L'?'R':'L',null);setHand(swap.side,swap.w);refreshInv();
 }
 function equip(side,w){
-  if(carryLog||throwT>0)return toast('Руки зайняті бревном');
+  if(carryLog||throwT>0)return toast('Руки зайняті');
   if(state==='attack'||state==='craft'||swap)return toast('Зачекай, поки завершиться дія');
   const o=wpn(side==='L'?'R':'L');
   // палка й сокира існують в одному екземплярі; камінь переходить, лише якщо він останній
-  const held=!!w&&!!o&&(w.type==='stone'?o.type==='stone'&&stones<2:o===w);
+  const held=!!w&&!!o&&(w.type==='stone'?o.type==='stone'&&stones<2:w.type==='twig'?o.type==='twig'&&twigs<2:o===w);
   if(held){
     swap={side,w,t:0,done:false};$('inv').style.display='none';
     if(state==='death'){moveAcross();swap=null}
     return;
   }
   setHand(side,w);refreshInv();
+}
+function equip2(st){               // велика палка одразу в обох руках (для зламування)
+  if(carryLog||throwT>0)return toast('Руки зайняті');
+  if(state==='attack'||state==='craft'||swap)return toast('Зачекай, поки завершиться дія');
+  setHand('R',st);setHand('L',st);refreshInv();toast('Велика палка в обох руках. ДІЯ: зламати на маленькі');
 }
 /* який камінь видно в руці: якщо камінь один, він лише в правій */
 function showStones(){
@@ -1430,16 +1697,19 @@ function showStones(){
 }
 function handBtn(id,label,w){
   const icon=w?ICON[w.type]:'<em>✊</em>';
-  const extra=!w?'':w.type==='stone'?' '+stones:' '+w.dur;
+  const extra=!w?'':w.type==='stone'?' '+stones:w.type==='twig'?' '+twigs:' '+w.dur;
   $(id).innerHTML=icon+'<span>'+label+extra+'</span>';
   $(id).setAttribute('aria-label',label+' рука: '+(!w?'порожньо':w.type==='stone'?'камінь':w.name));
 }
 /* рецепти: камінь в одній руці + палка в іншій (меню на кнопці ДІЯ), див. RECIPES */
 /* контекст крафту: палка в одній руці + камінь (звичайні рецепти) або сокира (заточка) у другій */
 function craftCtx(){
+  if(equipped&&equipped===equippedL&&equipped.type==='stick')return {kind:'break',side:'R',st:equipped};      // одна велика палка в обох руках
   for(const [ss,os] of [['R','L'],['L','R']]){
     const st=wpn(ss),o=wpn(os);
-    if(!st||st.type!=='stick'||!o)continue;
+    if(!st||!o)continue;
+    if(st.type==='twig'&&o.type==='stone'&&stones>=1&&twigs>=1)return {kind:'twig',side:ss,st};      // маленька палка + камінь: ніж
+    if(st.type!=='stick')continue;
     if(o.type==='stone'&&stones>=1)return {kind:'stone',side:ss,st};
     if(o.type==='axe')return {kind:'axe',side:ss,st,ax:o,axSide:os};
   }
@@ -1447,16 +1717,25 @@ function craftCtx(){
 }
 function recipeSide(){const c=craftCtx();return c?c.side:null}
 const knapReady=()=>stones>=2&&!!equipped&&equipped.type==='stone'&&!!equippedL&&equippedL.type==='stone';   // камінь у кожній руці
+const HOLD2={swing:.9,bend:.55,down:1.2};      // палка поперек: один кінець в одній руці, другий в іншій
+const bothHands=()=>!!equipped&&equipped===equippedL&&equipped.type==='stick';
+function holdTwo(){for(const a of [P.aL,P.aR])Object.assign(a,{swing:HOLD2.swing,bend:HOLD2.bend,down:HOLD2.down,wrist:null})}
 function doAction(){
-  if(carryLog){if(!throwT){throwT=.0001;thrown=false}}
+  if(demo&&!carryLog)demolishNow();
+  else if(placing&&!carryLog)placeNow();
+  else if(siteDeliverKind())siteDeposit();
+  else if(fireFuelKind())fuelDeposit();
+  else if(carryLog){const tr=!throwT?trestleFree():null;if(tr)putLog(tr);else if(!throwT){throwT=.0001;thrown=false}}
   else if(craftOpen)closeCraft();
-  else if(near)pickUp();
+  else if(near&&!(axeSide()&&hewTarget()))pickUp();
   else if(plotAction()){}
   else if(skinReady())startWork('skin');
-  else if(recipeSide())openCraft();
+  else if(axeSide()&&!axeTree()&&hewTarget()&&!hewTarget().mode)openHewMenu(hewTarget());      // нова колода: спершу меню «дошки чи брус»
+  else if(axeSide()&&(axeTree()||hewTarget())){swing(axeSide())}      // з сокирою біля дерева кнопка «рубати» головніша за крафт
+  else if(recipeSide()||wrapReady())openCraft();
   else if(knapReady())startWork('knap');
-  else if(axeSide()&&axeTree()){swing(axeSide())}
-  else if(toolSide('hammer')&&nearBoulder())swing(toolSide('hammer'));
+  else if(bodyNear())pickUpBody(bodyNear());
+  else if(toolSide('hammer')&&(nearBoulder()||nearRock()))swing(toolSide('hammer'));
   else if(toolSide('hoe'))swing(toolSide('hoe'));
   else toast(nearBoulder()?'Валун міцний, потрібна кувалда':'Поруч немає з чим діяти');
 }
@@ -1470,15 +1749,30 @@ function makeAxeGeo(base){
 function finishCraft(){
   const r=craftRecipe;craftRecipe=null;
   const c=craftCtx();if(!r||!c||c.kind!==r.ctx)return;
-  const st=c.st,side=c.side,i=sticks.indexOf(st);
+  applyCraft(r,c);
+}
+function dullAxe(c){               // сокира тупиться на одиницю
+  const ax=c.ax;ax.dur--;
+  if(ax.dur<=0){sticks.splice(sticks.indexOf(ax),1);if(c.axSide==='L')equippedL=null;else equipped=null;toast('Сокира зламалася')}
+}
+function applyCraft(r,c){
+  const st=c.st,side=c.side;
   if(!recipeStatus(r,st).ok)return toast('Не вистачає матеріалів');
-  const tool=r.make(st);tool.id=st.id;tool.dur=tool.max;
-  sticks[i]=tool;stones-=r.stones||0;shards-=r.shards||0;leaves-=r.leaves||0;rope-=r.rope||0;
-  if(c.kind==='stone'){equipped=side==='R'?tool:null;equippedL=side==='L'?tool:null}   // камінь з другої руки зникає
+  if(r.twigsOut){                  // велика палка розпадається на маленькі
+    const k=sticks.indexOf(st);if(k>=0)sticks.splice(k,1);
+    twigs+=r.twigsOut;
+    if(c.kind==='break'){setHand('R',TWIG);setHand('L',TWIG)}      // у кожній руці по маленькій палці
+    else{setHand(side,TWIG);dullAxe(c)}
+    toast(`Маленькі палки +${r.twigsOut} (${twigs})`);refreshInv();return;
+  }
+  const i=sticks.indexOf(st);
+  const tool=r.make(st);tool.id=c.kind==='twig'?++stickId:st.id;tool.dur=tool.max;
+  if(c.kind==='twig'){sticks.push(tool);twigs-=r.twigs||0}else sticks[i]=tool;
+  stones-=r.stones||0;{const need=r.shards||0,u=Math.min(shards,need);shards-=u;fangs-=need-u}leaves-=r.leaves||0;rope-=r.rope||0;
+  if(c.kind==='stone'||c.kind==='twig'){equipped=side==='R'?tool:null;equippedL=side==='L'?tool:null}   // камінь з другої руки зникає
   else{                          // заточка: гостра палка в тій самій руці, сокира лишається в іншій, але тупиться
     if(side==='R')equipped=tool;else equippedL=tool;
-    const ax=c.ax;ax.dur--;
-    if(ax.dur<=0){sticks.splice(sticks.indexOf(ax),1);if(c.axSide==='L')equippedL=null;else equipped=null;toast('Сокира зламалася')}
+    dullAxe(c);
   }
   toast(`${tool.name}: шкода ${tool.dmg}, міцність ${tool.max}`);refreshInv();
 }
@@ -1490,54 +1784,148 @@ function finishWork(){
 }
 function finishKnap(){
   if(!knapReady())return;
+  const fire=fireUnlitNear();
+  if(fire){                                   // поруч непалаюче вогнище: іскри й малий шанс підпалити
+    const sp=new THREE.Vector3(pos.x+Math.sin(faceYaw)*.55,pos.y+.6,pos.z+Math.cos(faceYaw)*.55);
+    burst(sp,'spark',10,2.2);burst(sp,'stone',4,1.6);
+    if(Math.random()<SPARK_CHANCE){ignite(fire);return}
+    toast('Іскри летять… вогнище ще не розгорілось, спробуй ще');return      // біля вогнища уламок не відколюється
+  }
   if(Math.random()<SHARD_CHANCE){
-    if(shards<SHARD_MAX&&(shards||cells()<BAG_SIZE)){shards++;toast(`Відколовся гострий уламок! (${shards})`)}
+    if(room(shards,SHARD_MAX)>=1){shards++;toast(`Відколовся гострий уламок! (${shards})`)}
     else{dropAt('shard',pos.x+Math.sin(faceYaw)*.8,pos.z+Math.cos(faceYaw)*.8);toast('Відколовся гострий уламок — лежить перед тобою (рюкзак повний)')}
     refreshInv();
   }else toast('Камінь об камінь… уламок не відколовся');
 }
-function skinTarget(){           // найближча свіжа туша вовка
-  let best=null,bd=3;
+/* дві точки присідання: з боку спини й з боку живота лежачого вовка */
+/* ---- туша на руках: як бревно, обидві руки зайняті, ДІЯ кладе її на землю ---- */
+function bodyNear(){
+  let best=null,bd=2.2;
   for(const sp of spiders){
-    if(!sp.wolf||sp.state!=='dead'||sp.skinned||sp.deadT>36)continue;
-    const d=Math.hypot(sp.root.position.x-pos.x,sp.root.position.z-pos.z)-(sp.rad||1);
+    if(sp.state!=='dead'||sp.carried||sp.deadT>36)continue;
+    const d=Math.hypot(sp.root.position.x-pos.x,sp.root.position.z-pos.z)-(sp.rad||1.2);
     if(d<bd){bd=d;best=sp}
   }
   return best;
 }
+/* центр тіла відносно точки прив'язки моделі (у локальній системі root, лише yaw): у павука прив'язка на краю, а не посередині;
+   вовк міряється стоячи на лапах, бо так його несуть */
+const _bx=new THREE.Vector3(),_by=new THREE.Vector3(),_bz=new THREE.Vector3(),_v3=new THREE.Vector3(),_bm=new THREE.Matrix4(),_bq=new THREE.Quaternion();
+const SP_CARRY_FWD=.14,SP_CARRY_LEAN=.3,SP_CARRY_TURN=.2,SP_CARRY_SCALE=.85,SP_HALF_LEN=.8;
+const SP_CARRY_DROP=.07,WOLF_CARRY_LEAN=.35,WOLF_CARRY_DROP=.1,WOLF_CARRY_PITCH=.3;   // опускання павука/вовка (м); нахил вовка до гравця (рад)
+/* павук на руках: відстань від тіла (м), нахил верху до гравця по осі хвіст–голова (рад), поворот голови до гравця довкола вертикалі
+   при нерухомому хвості (рад), масштаб на час перенесення, половина довжини тіла (м) — для нерухомого хвоста */
+function bodyCenterLocal(sp){
+  const rz=sp.root.rotation.z;
+  try{
+    if(sp.wolf)sp.root.rotation.z=0;
+    sp.root.updateMatrixWorld(true);
+    const box=new THREE.Box3(),b=new THREE.Box3();
+    sp.mesh.traverse(o=>{
+      if(!o.isMesh||!o.geometry)return;
+      if(o.isSkinnedMesh&&o.computeBoundingBox){o.skeleton.update();o.computeBoundingBox();b.copy(o.boundingBox)}
+      else{if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();b.copy(o.geometry.boundingBox)}
+      if(!b.isEmpty())box.union(b.applyMatrix4(o.matrixWorld));
+    });
+    if(box.isEmpty())return {lx:0,ly:0,lz:0};
+    const c=box.getCenter(new THREE.Vector3()),p=sp.root.position,th=sp.root.rotation.y,dx=c.x-p.x,dz=c.z-p.z;
+    const lx=dx*Math.cos(th)-dz*Math.sin(th),lz=dx*Math.sin(th)+dz*Math.cos(th),ly=c.y-p.y;
+    return Math.hypot(lx,lz)<4&&Math.abs(ly)<4?{lx,ly,lz}:{lx:0,ly:0,lz:0};      // захист від збійних габаритів
+  }finally{sp.root.rotation.z=rz;sp.root.updateMatrixWorld(true)}
+}
+function pickUpBody(sp){
+  if(!sp||state==='attack'||state==='craft'||state==='jump')return;
+  stowHands();carryLog=true;thrown=false;throwT=0;carryBody=sp;sp.carried=true;
+  if(sp.wolf)sp.roll=0;                             // вовк висить лапами вниз, не на боці
+  try{sp.cOff=bodyCenterLocal(sp)}catch(e){console.error(e);sp.cOff={lx:0,ly:0,lz:0}}
+  toast('Взяв тушу двома руками. ДІЯ — покласти');
+  setState(state,true);refreshInv();
+}
+function dropBody(){
+  const sp=carryBody;carryBody=null;if(!sp)return;
+  sp.carried=false;
+  sp.root.rotation.set(0,sp.yaw+(sp.wolf?0:Math.PI),0);sp.root.scale.setScalar(1);
+  const tx=pos.x+Math.sin(faceYaw)*1.2,tz=pos.z+Math.cos(faceYaw)*1.2;      // туша лягає центром тіла в цю точку, а не точкою прив'язки моделі
+  const hx=sp.wolf?0:Math.sin(sp.yaw)*SP_HALF_LEN,hz=sp.wolf?0:Math.cos(sp.yaw)*SP_HALF_LEN;
+  sp.root.position.set(Math.max(-58,Math.min(58,tx-hx)),0,Math.max(-58,Math.min(58,tz-hz)));
+}
+function bodyC(sp){              // центр туші на землі: у павука прив'язка біля кінчика хвоста, тож зсув до голови на половину довжини тіла
+  const p=sp.root.position;
+  return sp.wolf?{x:p.x,z:p.z}:{x:p.x+Math.sin(sp.yaw)*SP_HALF_LEN,z:p.z+Math.cos(sp.yaw)*SP_HALF_LEN};
+}
+function skinPoints(sp){
+  const p=bodyC(sp),lx=Math.cos(sp.yaw),lz=-Math.sin(sp.yaw),k=sp.rollSide||1,off=1.05;   // бік туші у світі; спина дивиться в бік −rollSide
+  return [{kind:'back',x:p.x-k*lx*off,z:p.z-k*lz*off},{kind:'belly',x:p.x+k*lx*off,z:p.z+k*lz*off}];
+}
+function skinTarget(){           // найближча до гравця точка біля свіжої туші: {sp,pt}
+  let best=null,bd=1.9;
+  for(const sp of spiders){
+    if(sp.state!=='dead'||sp.skinned||sp.carried||sp.deadT>36)continue;
+    for(const pt of skinPoints(sp)){
+      const d=Math.hypot(pt.x-pos.x,pt.z-pos.z);
+      if(d<bd){bd=d;best={sp,pt}}
+    }
+  }
+  return best;
+}
+/* кільця на землі: показують, де присісти; найближче до гравця світиться яскравіше */
+const skinRing=[0,1].map(()=>{
+  const r=new THREE.Mesh(glowGeo,new THREE.MeshBasicMaterial({color:0xffd27a,transparent:true,opacity:.35,depthWrite:false}));
+  r.rotation.x=-Math.PI/2;r.visible=false;return r;
+});
+let skinRingsAdded=false;
+function updateSkinRings(){
+  if(!skinRingsAdded){skinRing.forEach(r=>scene.add(r));skinRingsAdded=true}
+  skinRing.forEach(r=>{r.visible=false});
+  if(!toolSide('knife')||state==='craft'||state==='death')return;
+  let near=null,bd=7;
+  for(const sp of spiders){
+    if(sp.state!=='dead'||sp.skinned||sp.carried||sp.deadT>36)continue;
+    const d=Math.hypot(sp.root.position.x-pos.x,sp.root.position.z-pos.z);
+    if(d<bd){bd=d;near=sp}
+  }
+  if(!near)return;
+  const tg=skinTarget();
+  skinPoints(near).forEach((pt,i)=>{
+    const r=skinRing[i],on=!!tg&&tg.sp===near&&tg.pt.kind===pt.kind;
+    r.visible=true;r.position.set(pt.x,.03,pt.z);r.material.opacity=on?.95:.35;r.scale.setScalar(on?2.1:1.6);
+  });
+}
 const skinReady=()=>!!toolSide('knife')&&!!skinTarget();
 function startWork(kind){
   craftRecipe=null;
-  if(kind==='knap')work={kind,dur:1.7,n:0,side:'R'};
+  if(kind==='knap'){const fr=fireUnlitNear();work={kind,dur:fr?2.0:1.7,n:0,side:'R',fire:fr}}
   else if(kind==='skin'){
-    const sp=skinTarget();if(!sp)return;
-    work={kind,dur:2.6,n:0,side:toolSide('knife'),sp};
-    faceYaw=Math.atan2(sp.root.position.x-pos.x,sp.root.position.z-pos.z);
+    const tg=skinTarget();if(!tg)return;
+    work={kind,dur:99,n:0,side:toolSide('knife'),sp:tg.sp,pt:tg.pt,arrived:false,t0:0};     // гравець підходить до точки й присідає
   }
   setState('craft');
-  toast(kind==='knap'?'Б’ю камінь об камінь…':'Знімаю шкіру…');
+  toast(kind==='knap'?'Б’ю камінь об камінь…':work.sp.wolf?'Знімаю шкіру…':'Розбираю тушу…');
 }
 function finishSkin(w){
   const sp=w.sp,ks=toolSide('knife');
   if(!sp||sp.state!=='dead'||sp.skinned||!ks)return toast('Не вдалося зняти шкіру');
   sp.skinned=true;sp.deadT=5;                       // після обробки туша за кілька секунд йде в землю
   for(const m of sp.mats)m.userData.base.setRGB(.2,.02,.03);   // червонувате тіло без шкури
-  const p=sp.root.position,nh=irand(1,2),nm=irand(2,3);
-  for(let k=0;k<nh;k++)dropAt('hide',p.x+rand(-1,1),p.z+rand(-1,1));
-  for(let k=0;k<nm;k++)dropAt('meat',p.x+rand(-1,1),p.z+rand(-1,1));
+  const p=sp.root.position,drops=sp.wolf?[['hide',irand(1,2)],['meat',irand(2,3)]]:[['silk',irand(2,4)],['chitin',irand(1,3)],['fang',irand(1,2)]];
+  for(const [t,n] of drops)for(let k=0;k<n;k++)dropAt(t,p.x+rand(-1,1),p.z+rand(-1,1));
+  const msg=sp.wolf?`Знято шкіру ×${drops[0][1]}, м’ясо ×${drops[1][1]}`:`Розібрано павука: павутиння ×${drops[0][1]}, хітин ×${drops[1][1]}, ікла ×${drops[2][1]}`;
   const kn=wpn(ks);kn.dur--;
   if(kn.dur<=0){sticks.splice(sticks.indexOf(kn),1);if(ks==='L')equippedL=null;else equipped=null;toast(`${kn.name} зламався`)}
-  else toast(`Знято шкіру ×${nh}, м’ясо ×${nm}`);
+  else toast(msg);
   refreshInv();
 }
 /* частинки: стружка, іскри, уламки */
-const chips=[],chipGeo=new THREE.BoxGeometry(.02,.02,.02);
+const chips=[],chipGeo=new THREE.BoxGeometry(.02,.02,.02),splinterGeo=new THREE.BoxGeometry(.014,.014,.11),chunkGeo=new THREE.BoxGeometry(.08,.06,.07);
 const chipMats={wood:new THREE.MeshStandardMaterial({color:0xe0bd7a,roughness:1}),stone:new THREE.MeshStandardMaterial({color:0xcfd3d8,roughness:.8}),
-  spark:new THREE.MeshBasicMaterial({color:0xffd27a}),flesh:new THREE.MeshStandardMaterial({color:0x8a2a30,roughness:1})};
-function burst(p,kind,n,spd){
+  spark:new THREE.MeshBasicMaterial({color:0xffd27a}),flesh:new THREE.MeshStandardMaterial({color:0x8a2a30,roughness:1}),
+  rock:new THREE.MeshStandardMaterial({color:0x9b9e97,roughness:1,flatShading:true}),bark:new THREE.MeshStandardMaterial({color:0x5a3d22,roughness:1,flatShading:true})};
+function burst(p,kind,n,spd,geo=chipGeo,out=null){      // out — одиничний напрямок {x,z}, куди переважно летять шматочки
   for(let i=0;i<n;i++){
-    const m=new THREE.Mesh(chipGeo,chipMats[kind]);m.position.copy(p);scene.add(m);
-    chips.push({m,v:new THREE.Vector3(rand(-1,1)*spd,rand(.4,1.4)*spd,rand(-1,1)*spd),life:rand(.35,.8)});
+    const m=new THREE.Mesh(geo,chipMats[kind]);m.position.copy(p);m.rotation.set(rand(0,6.28),rand(0,6.28),0);scene.add(m);
+    const v=new THREE.Vector3(rand(-1,1)*spd,rand(.4,1.4)*spd,rand(-1,1)*spd);
+    if(out){v.x+=out.x*spd*rand(.3,1);v.z+=out.z*spd*rand(.3,1)}
+    chips.push({m,v,life:rand(.35,.8)});
   }
 }
 function updateChips(dt){
@@ -1549,12 +1937,29 @@ function updateChips(dt){
 function updateWork(dt){
   if(state!=='craft'||!work)return;
   const w=work,t=stateT;
+  if(w.kind==='skin'&&w.pt&&w.sp){
+    const q=bodyC(w.sp),dx=w.pt.x-pos.x,dz=w.pt.z-pos.z,d=Math.hypot(dx,dz);
+    if(!w.arrived){
+      if(d>.06&&t<3.5){      // йде до точки в напрямку руху, ноги крокують
+        const st=Math.min(d,WALK_V*dt);pos.x+=dx/d*st;pos.z+=dz/d*st;
+        faceYaw+=angDiff(faceYaw,Math.atan2(dx,dz))*Math.min(1,dt*10);
+        locoA=1;phase+=dt*WALK_V/Math.max(.35,4*LEG_LEN*Math.sin(WALK.A)*WALK.stride)*Math.PI*2;
+      }else{w.arrived=true;w.t0=t;w.dur=t+2.6}
+    }else faceYaw+=angDiff(faceYaw,Math.atan2(q.x-pos.x,q.z-pos.z))*Math.min(1,dt*10);
+  }
+  if(w.kind==='knap'&&w.fire)faceYaw+=angDiff(faceYaw,Math.atan2(w.fire.x-pos.x,w.fire.z-pos.z))*Math.min(1,dt*10);      // обличчям до центру вогнища
   if(w.kind==='knap'){          // удари на .25, .75 і 1.25 с
     const n=Math.min(3,Math.floor((t+.25)/.5));
     if(n>w.n&&hand.R&&hand.L){
       w.n=n;holder.updateMatrixWorld(true);
       hand.L.stone.getWorldPosition(_pa);hand.R.stone.getWorldPosition(_pb);_pa.add(_pb).multiplyScalar(.5);
       burst(_pa,'spark',6,1.7);burst(_pa,'stone',3,1.1);shake=Math.max(shake,.05);
+    }
+  }else if(w.kind==='breakstick'){      // різке опускання на .8 с: палка ламається
+    if(t>=.8&&!w.n){
+      w.n=1;_pa.copy(twoMesh.position);
+      burst(_pa,'wood',14,1.8);shake=Math.max(shake,.1);
+      const r=craftRecipe,c=craftCtx();craftRecipe=null;if(r&&c&&c.kind==='break')applyCraft(r,c);
     }
   }else if(w.kind==='sharpen'){  // стружка з кінця палки на кожен розмах
     const n=Math.floor(t/.35);
@@ -1564,18 +1969,20 @@ function updateWork(dt){
         if(tip)sh.localToWorld(_pa.copy(tip));else sh.getWorldPosition(_pa);
         burst(_pa,'wood',4,.8)}
     }
-  }else if(w.kind==='skin'&&w.sp){
-    const n=Math.floor(t/.4);
+  }else if(w.kind==='skin'&&w.sp&&w.arrived){
+    const n=Math.floor((t-w.t0)/.4);
     if(n>w.n){
-      w.n=n;const p=w.sp.root.position;
-      _pa.set(p.x+Math.sin(faceYaw)*.3,.35,p.z+Math.cos(faceYaw)*.3);burst(_pa,'flesh',3,.9);
+      w.n=n;const p=bodyC(w.sp);
+      _pa.set((p.x+w.pt.x)/2,.3,(p.z+w.pt.z)/2);burst(_pa,'flesh',3,.9);
     }
   }
 }
 function refreshInv(){
+  fixStoneHands();fixTwigHands();
   for(const side of ['R','L']){
     const h=hand[side],w=wpn(side);if(!h)continue;
-    h.stick.visible=!!w&&w.type!=='stone';if(h.stick.visible){h.stick.geometry=w.geo;h.stick.material=w.mats||stickMat;
+    h.stick.visible=!!w&&w.type!=='stone'&&!(side==='L'&&bothHands());   // одна палка в обох руках: показуємо лише в правій
+    if(h.stick.visible){h.stick.geometry=w.geo;h.stick.material=w.mats||stickMat;
       h.stick.quaternion.copy(h.base);
       if(side==='L'&&w.type==='axe')h.stick.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.PI));   // дзеркально для лівої
     }
@@ -1595,29 +2002,60 @@ const ICON={
   log:'<svg viewBox="0 0 32 32"><path d="M5 17 22 7 28 17 11 27Z" fill="#8a5a2e"/><ellipse cx="8" cy="22" rx="5" ry="6" transform="rotate(-30 8 22)" fill="#d2a86a"/></svg>',
   axe:'<svg viewBox="0 0 32 32"><path d="M7 28 22 8" stroke="#b9814a" stroke-width="3.5" stroke-linecap="round"/><path d="M15 6 24 3 29 12 23 15Z" fill="#c9cdc4"/><path d="M19 8 25 13" stroke="#8fb37a" stroke-width="3"/></svg>',
   stone:'<svg viewBox="0 0 32 32"><path d="M6 20 9 11 18 7 26 13 27 22 19 26 10 25Z" fill="#b9bdb4"/><path d="M9 11 18 7 19 16Z" fill="#d6d9d1"/></svg>',
+  twig:'<svg viewBox="0 0 32 32" fill="none" stroke="#b9814a" stroke-linecap="round"><path d="M5 24 21 8" stroke-width="2.6"/><path d="M8 10 25 25" stroke-width="2.6"/><path d="M13 19 10 14" stroke-width="1.6"/></svg>',
   stick:'<svg viewBox="0 0 32 32" fill="none" stroke="#b9814a" stroke-linecap="round"><path d="M6 27 13 19 18 15 26 5" stroke-width="3.5"/><path d="M17 16 25 17M13 19 11 12" stroke-width="2"/></svg>',
   yucca:'<svg viewBox="0 0 32 32" fill="#8fb37a"><path d="M16 28 14 3 18 3ZM16 28 3 9 8 8ZM16 28 29 9 24 8ZM16 28 2 20 4 17ZM16 28 30 20 28 17ZM16 28 8 3 11 4ZM16 28 24 3 21 4Z"/></svg>',
+  sapling:'<svg viewBox="0 0 32 32"><path d="M16 29V12" stroke="#8a5a2b" stroke-width="3" stroke-linecap="round"/><path d="M16 16C9 16 5 11 4 5c7 0 11 3 12 11ZM16 20c6 0 10-4 12-10-7 0-11 3-12 10Z" fill="#6fb04a"/></svg>',
   sstick:'<svg viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M5 28 19 14" stroke="#b9814a" stroke-width="4"/><path d="M11 22 8 16" stroke="#b9814a" stroke-width="2"/><path d="M17.4 12.4 26.8 6.2 20.6 15.6Z" fill="#ecd29a" stroke="#d8b26e" stroke-width="1"/><path d="M19 13.6 24 9.4" stroke="#b9814a" stroke-width="1" opacity=".5"/></svg>',
   knife:'<svg viewBox="0 0 32 32"><path d="M5 27 13 19" stroke="#b9814a" stroke-width="4.5" stroke-linecap="round"/><path d="M12 18 17 24 29 4Z" fill="#cfd3dc"/><path d="M12 18 17 24" stroke="#8fb37a" stroke-width="2.5"/></svg>',
   shard:'<svg viewBox="0 0 32 32"><path d="M5 25 14 3 25 12 27 27Z" fill="#8d97a6"/><path d="M14 3 25 12 14 17Z" fill="#bcc4d0"/></svg>',
-  meat:'<svg viewBox="0 0 32 32"><path d="M4 17C4 9 13 5 21 7s9 8 6 14-12 7-17 4S4 21 4 17Z" fill="#b3394a"/><circle cx="12" cy="16" r="3.6" fill="#ecd1c8"/><path d="M9 11c4-3 9-3 13 0" stroke="#d96a78" stroke-width="2" fill="none"/></svg>'
+  meat:'<svg viewBox="0 0 32 32"><path d="M4 17C4 9 13 5 21 7s9 8 6 14-12 7-17 4S4 21 4 17Z" fill="#b3394a"/><circle cx="12" cy="16" r="3.6" fill="#ecd1c8"/><path d="M9 11c4-3 9-3 13 0" stroke="#d96a78" stroke-width="2" fill="none"/></svg>',
+  silk:'<svg viewBox="0 0 32 32" fill="none" stroke="#e8ecef" stroke-linecap="round"><circle cx="16" cy="16" r="3" stroke-width="1.5"/><circle cx="16" cy="16" r="8" stroke-width="1.5"/><circle cx="16" cy="16" r="13" stroke-width="1.5"/><path d="M16 3V29M3 16H29M7 7 25 25M25 7 7 25" stroke-width="1.2"/></svg>',
+  chitin:'<svg viewBox="0 0 32 32"><path d="M5 12C8 5 24 5 27 12L24 26 16 29 8 26Z" fill="#3a3f4a"/><path d="M9 13C12 9 20 9 23 13M10 19C14 16 18 16 22 19" stroke="#6b7385" stroke-width="2" fill="none"/></svg>',
+  fang:'<svg viewBox="0 0 32 32"><path d="M9 5C21 5 25 13 20 28 18 19 14 12 9 5Z" fill="#efe7d2"/><path d="M12 6C20 8 22 14 20 22" stroke="#cfc4a6" stroke-width="1.5" fill="none"/></svg>'
 };
 function renderBag(){
   const box=$('inv');box.innerHTML='';
   const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
-  const items=[];
+  const tabs=el('div','acts');tabs.style.marginBottom='10px';
+  for(const [k,n] of [['bag','Рюкзак'],['craft','Крафт']]){const b=el('button','st'+(invTab===k?' on':''),n);b.type='button';b.onclick=()=>{invTab=k;renderBag()};tabs.appendChild(b)}
+  box.appendChild(tabs);
+  if(invTab==='craft')return renderCraftTab(box,el);
+  let items=[];
   const dropStones=()=>{stones=0;if(equipped&&equipped.type==='stone')equipped=null;if(equippedL&&equippedL.type==='stone')equippedL=null};
   const isStone=w=>!!w&&w.type==='stone';
   if(stones)items.push({key:'stone',icon:'stone',count:stones,title:`Каміння ×${stones}`,sub:'Шкода 22–32 за кидок',
     hands:{R:isStone(equipped),L:isStone(equippedL)},item:{type:'stone'},drop:dropStones});
   for(const st of sticks)items.push({key:st,icon:st.type,dur:st.dur/st.max,title:st.name,sub:`Шкода ${st.dmg} · ${st.reach} м · міцність ${st.dur}/${st.max}`,
     hands:{R:equipped===st,L:equippedL===st},item:st,drop:()=>{sticks.splice(sticks.indexOf(st),1);if(equipped===st)equipped=null;if(equippedL===st)equippedL=null}});
+  if(twigs)items.push({key:'twigs',icon:'twig',count:twigs,title:`Маленькі палки ×${twigs}`,sub:'Для ножа й багаття; можна тримати в руках',
+    hands:{R:isTwig(equipped),L:isTwig(equippedL)},item:TWIG,drop:()=>{twigs=0}});
   if(shards)items.push({key:'shards',icon:'shard',count:shards,title:`Гострі уламки ×${shards}`,sub:'Відколоті камінь об камінь; для списа й ножа',drop:()=>{shards=0}});
+  if(silk)items.push({key:'silk',icon:'silk',count:silk,title:`Павутиння ×${silk}`,sub:'З павуків; 2 шт. = мотузка',drop:()=>{silk=0}});
+  if(chitin)items.push({key:'chitin',icon:'chitin',count:chitin,title:`Хітин ×${chitin}`,sub:'Пластини з павуків; для майбутньої броні',drop:()=>{chitin=0}});
+  if(fangs)items.push({key:'fangs',icon:'fang',count:fangs,title:`Отруйні ікла ×${fangs}`,sub:'Гострі, як уламок: для списа й ножа',drop:()=>{fangs=0}});
   if(meat)items.push({key:'meat',icon:'meat',count:meat,title:`М’ясо ×${meat}`,sub:'Сире м’ясо з вовків',drop:()=>{meat=0}});
   if(leaves)items.push({key:'yucca',icon:'yucca',count:leaves,title:`Листя юки ×${leaves}`,sub:'Для інструментів, мотузки, рюкзаків і посадки',drop:()=>{leaves=0}});
+  if(saplings)items.push({key:'sapling',icon:'sapling',count:saplings,title:`Саджанці ×${saplings}`,sub:'З пеньків; садяться в оброблену мотикою землю й ростуть у дерева',drop:()=>{saplings=0}});
   if(rope)items.push({key:'rope',icon:'rope',count:rope,title:`Мотузка ×${rope}`,sub:'Для рюкзаків',drop:()=>{rope=0}});
   if(hides)items.push({key:'hides',icon:'hide',count:hides,title:`Шкіра ×${hides}`,sub:'З вовків (ножем); для великого рюкзака',drop:()=>{hides=0}});
   if(bstones)items.push({key:'bstones',icon:'bstone',count:bstones,title:`Будівельні камені ×${bstones}`,sub:'З валунів; для майбутнього будівництва',drop:()=>{bstones=0}});
+  {  // повний стек займає клітинку, решта лягає в наступну
+    const MAXS={stone:STONE_MAX,twigs:TWIG_MAX,shards:SHARD_MAX,silk:SILK_MAX,chitin:CHITIN_MAX,fangs:FANG_MAX,meat:MEAT_MAX,yucca:LEAF_MAX,sapling:SAPL_MAX,rope:ROPE_MAX,hides:HIDE_MAX,bstones:BST_MAX};
+    const SUB={stone:n=>{stones-=n},twigs:n=>{twigs-=n},shards:n=>{shards-=n},silk:n=>{silk-=n},chitin:n=>{chitin-=n},fangs:n=>{fangs-=n},meat:n=>{meat-=n},yucca:n=>{leaves-=n},sapling:n=>{saplings-=n},rope:n=>{rope-=n},hides:n=>{hides-=n},bstones:n=>{bstones-=n}};
+    const out=[];
+    for(const it of items){
+      const mx=MAXS[it.key];
+      if(!mx||it.count<=mx){out.push(it);continue}
+      let left=it.count,k=0;
+      while(left>0){
+        const c=Math.min(mx,left),key=it.key,part=Object.assign({},it,{key:key+'#'+k,count:c,title:it.title.replace(/×\d+/,'×'+c),drop:()=>SUB[key](c)});
+        if(k>0){part.hands=undefined;part.item=undefined}
+        out.push(part);left-=c;k++;
+      }
+    }
+    items=out;
+  }
   box.appendChild(el('h3','',`Рюкзак ${items.length}/${BAG_SIZE}`));
   const grid=el('div','cells');box.appendChild(grid);const cols=BAG_SIZE<=8?4:6;grid.style.gridTemplateColumns=`repeat(${cols},minmax(0,1fr))`;box.style.width=`min(${cols*62+(cols-1)*6+26}px,calc(100% - 24px))`;
   for(let i=0;i<BAG_SIZE;i++){
@@ -1635,47 +2073,44 @@ function renderBag(){
   const cur=items.find(i=>i.key===sel),info=el('div','info',cur?cur.title:'Торкнися комірки з предметом');
   if(cur)info.appendChild(el('small','',cur.sub));
   box.appendChild(info);
-  const cr=el('div','crafts');cr.appendChild(el('h3','','Крафт'));
-  for(const g of GENERAL){
-    if(!g.show())continue;
-    const s=stock(),ok=Object.keys(g.cost).every(k=>s[k]>=g.cost[k]);
-    const b=el('button','st rc');b.type='button';b.disabled=!ok;
-    b.innerHTML=g.name+'<small>'+g.desc+' · '+Object.keys(g.cost).map(k=>NAMES[k]+' '+s[k]+'/'+g.cost[k]).join(', ')+'</small>';
-    b.onclick=()=>craftGeneral(g);cr.appendChild(b);
-  }
-  box.appendChild(cr);
   const acts=el('div','acts');box.appendChild(acts);
   const btn=(label,fn)=>{const b=el('button','st',label);b.type='button';b.onclick=fn;acts.appendChild(b)};
   if(cur&&cur.hands)for(const [side,name] of [['L','ліву'],['R','праву']])
     btn(cur.hands[side]?`Прибрати: ${name}`:`В ${name}`,()=>equip(side,cur.hands[side]?null:cur.item));
+  if(cur&&cur.item&&cur.item.type==='stick'){const both=equipped===cur.item&&equippedL===cur.item;btn(both?'Лише права рука':'В обидві руки',()=>both?equip('L',null):equip2(cur.item))}
   if(cur)btn('Викинути',()=>{if(state==='attack'||swap)return;cur.drop();sel=null;refreshInv()});
   btn('Закрити',()=>{box.style.display='none'});
 }
 function strike(){
   const w=wpn(atkSide);
-  if(w&&w.type==='stone')return throwStone(atkSide);
+  if(w&&(w.type==='stone'||w.type==='twig'))return throwStone(atkSide);
   let hit=false;
   const tree=w&&w.type==='axe'?axeTree():null;
   const bl=w&&w.type==='hammer'?nearBoulder():null;
+  const rk=w&&w.type==='hammer'&&!bl?nearRock():null;
+  const hw=w&&w.type==='axe'&&!tree?hewTarget():null;
   for(const sp of spiders){
     if(sp.state==='dead')continue;
     const dx=sp.root.position.x-pos.x,dz=sp.root.position.z-pos.z;
     if(Math.hypot(dx,dz)<(w?w.reach:3.8)&&Math.abs(angDiff(faceYaw,Math.atan2(dx,dz)))<1.25){hitSpider(sp,w?w.dmg:34);hit=true}
   }
   if(tree&&!hit){chop(tree);hit=true}
+  if(hw&&!hit){hew(hw);hit=true}
   if(bl&&!hit){smash(bl);hit=true}
+  if(rk&&!hit){smashRock(rk);hit=true}
   if(w&&w.type==='hoe'&&!hit&&tillPlot())hit=true;
-  if(w&&hit){          // міцність витрачається лише на влучання
+  if(w&&hit&&w.type!=='twig'){          // міцність витрачається лише на влучання
     w.dur--;
-    if(w.dur<=0){sticks.splice(sticks.indexOf(w),1);if(atkSide==='L')equippedL=null;else equipped=null;toast(`${w.name} зламалася`)}
+    if(w.dur<=0){sticks.splice(sticks.indexOf(w),1);if(equipped===w)equipped=null;if(equippedL===w)equippedL=null;toast(`${w.name} зламалася`)}
     refreshInv();
   }
 }
 function throwStone(side){
+  const tw=isTwig(wpn(side));
   showStones();
-  const held=hand[side].stone;
-  if(stones<1||!held.visible)return;
-  const m=new THREE.Mesh(stoneGeo,stoneMat);m.castShadow=true;
+  const held=tw?hand[side].stick:hand[side].stone;
+  if(tw?(twigs<1||!held.visible):(stones<1||!held.visible))return;
+  const m=new THREE.Mesh(tw?twigFlyGeo:stoneGeo,tw?stickMat:stoneMat);m.castShadow=true;
   holder.updateMatrixWorld(true);held.getWorldPosition(m.position);scene.add(m);   // летить саме той камінь, що в руці
   reload[side]=RELOAD;
   let target=null,best=18;
@@ -1686,13 +2121,21 @@ function throwStone(side){
   }
   const tx=target?target.x:pos.x+Math.sin(faceYaw)*12,tz=target?target.z:pos.z+Math.cos(faceYaw)*12;
   const t=Math.max(.1,Math.hypot(tx-m.position.x,tz-m.position.z)/18);
-  shots.push({m,v:new THREE.Vector3((tx-m.position.x)/t,(.7-m.position.y)/t+4.5*t,(tz-m.position.z)/t),life:3});
-  stones--;
-  if(!stones){if(equipped&&equipped.type==='stone')equipped=null;if(equippedL&&equippedL.type==='stone')equippedL=null}
+  shots.push({m,tw,v:new THREE.Vector3((tx-m.position.x)/t,(.7-m.position.y)/t+4.5*t,(tz-m.position.z)/t),life:3});
+  if(tw){const v=shots[shots.length-1].v;m.rotation.set(0,Math.atan2(v.x,v.z),0);twigs--;fixTwigHands()}
+  else{stones--;fixStoneHands()}
   refreshInv();
 }
+function fixStoneHands(){            // у руках не може бути більше каменів, ніж є в рюкзаку
+  const hs=w=>!!w&&w.type==='stone';
+  let n=(hs(equipped)?1:0)+(hs(equippedL)?1:0);
+  if(n>stones&&hs(equippedL)){equippedL=null;n--}
+  if(n>stones&&hs(equipped))equipped=null;
+}
 function updateItems(dt){
-  updateTrees(dt);updateLog(dt);updatePlots(dt);updateWork(dt);updateChips(dt);
+  updatePlacing();
+  updateFires(dt);
+  updateTrees(dt);updateLog(dt);updatePlots(dt);updateWork(dt);updateChips(dt);updateSkinRings();
   if(swap){
     swap.t+=dt;
     if(swap.t>=SWAP_DUR/2||state==='attack'||state==='craft'||state==='death')moveAcross();
@@ -1703,9 +2146,9 @@ function updateItems(dt){
   for(let i=shots.length-1;i>=0;i--){
     const b=shots[i];b.life-=dt;let done=false;
     for(let k=0;k<3&&!done;k++){
-      const h=dt/3;b.v.y-=9*h;b.m.position.addScaledVector(b.v,h);
+      const h=dt/3;b.v.y-=9*h;b.m.position.addScaledVector(b.v,h);if(b.tw)b.m.rotateX(14*h);
       const sp=spiders.find(o=>o.state!=='dead'&&Math.hypot(o.root.position.x-b.m.position.x,o.root.position.z-b.m.position.z)<1.1&&b.m.position.y<1.8);
-      if(sp){hitSpider(sp,irand(22,32));done=true}
+      if(sp){hitSpider(sp,b.tw?irand(12,18):irand(22,32));done=true}
       else if(b.m.position.y<.05||colliders.some(c=>b.m.position.y<2&&Math.hypot(b.m.position.x-c[0],b.m.position.z-c[1])<c[2]))done=true;
     }
     if(done||b.life<=0){scene.remove(b.m);shots.splice(i,1)}
@@ -1715,15 +2158,23 @@ function updateItems(dt){
     if(it.wait>0){it.wait-=dt;if(it.wait<=0)placeLoot(it);continue}
     const d=Math.hypot(it.g.position.x-pos.x,it.g.position.z-pos.z);
     if(d<nd){nd=d;near=it}
+    const gl=it.g.children[1];if(gl&&!it.noGlow)gl.visible=d<GLOW_DIST;           // підсвічування ресурсів лише ближче 5 м
+    const cs=d<ITEM_DIST;if(it.m.castShadow!==cs)it.m.castShadow=cs;               // тінь і посадка на підлогу лише для близьких предметів
+    if(cs&&floors.length){                                                        // предмети лягають на збудовану підлогу, а не провалюються крізь неї
+      const lift=it.lift||0,gy=it.g.position.y;
+      if(lift===0){if(gy<FLOOR_TOP-.001&&floorH(it.g.position.x,it.g.position.z)>0){it.g.position.y=gy+FLOOR_TOP;it.lift=FLOOR_TOP}}
+      else if(floorH(it.g.position.x,it.g.position.z)===0){if(gy>=lift-.001)it.g.position.y=gy-lift;it.lift=0}
+    }
   }
-  const label=carryLog?'КИНУТИ БРЕВНО':near?{log:'ПІДНЯТИ БРЕВНО',stone:'ПІДНЯТИ КАМІНЬ',stick:'ПІДНЯТИ ПАЛКУ',yucca:'ЗІБРАТИ ЮКУ',hide:'ПІДНЯТИ ШКІРУ',bstone:'ПІДНЯТИ БУД. КАМІНЬ',shard:'ПІДНЯТИ УЛАМОК',meat:'ПІДНЯТИ М’ЯСО'}[near.type]:plotLabel()||(skinReady()&&state!=='craft'?'ЗНЯТИ ШКІРУ':recipeSide()&&state!=='craft'?'КРАФТ':knapReady()&&state!=='craft'?'УДАРИТИ КАМІНЬ':axeSide()&&axeTree()?'РУБАТИ':toolSide('hammer')&&nearBoulder()?'РОЗБИТИ':toolSide('hoe')?'КОПАТИ':'ДІЯ');
+  const label=demo&&!carryLog?(demoT&&!demoT.done?'ВИДАЛИТИ ПРОЄКТ':'РОЗІБРАТИ'):placing&&!carryLog?'ВСТАНОВИТИ':siteDeliverKind()?({beam:'ПОКЛАСТИ БРУС',plank:'ПОКЛАСТИ ДОШКУ',stone:'ПОКЛАСТИ КАМІНЬ',stick:'ПОКЛАСТИ ПАЛИЦЮ',twig:'ПОКЛАСТИ МАЛЕНЬКУ ПАЛКУ'})[siteDeliverKind()]:fireFuelKind()?'ПІДКИНУТИ '+({log:'БРЕВНО',plank:'ДОШКУ',stick:'ПАЛКУ',twig:'МАЛЕНЬКУ ПАЛКУ'})[fireFuelKind()]:carryLog?(carryBody?'ПОКЛАСТИ ТУШУ':carryKind==='bstone'?'КИНУТИ БЛОК':carryKind==='bigstone'?'КИНУТИ КАМІНЬ':carryKind==='plank'?'КИНУТИ ДОШКУ':carryKind==='beam'?'КИНУТИ БРУС':trestleFree()?'ПОКЛАСТИ НА КОЗЛИ':'КИНУТИ БРЕВНО'):near&&!(axeSide()&&hewTarget())?{log:'ПІДНЯТИ БРЕВНО',stone:'ПІДНЯТИ КАМІНЬ',stick:'ПІДНЯТИ ПАЛКУ',twig:'ЗІБРАТИ МАЛЕНЬКІ ПАЛКИ',yucca:'ЗІБРАТИ ЮКУ',hide:'ПІДНЯТИ ШКІРУ',bstone:'ПІДНЯТИ БЛОК',bigstone:'ПІДНЯТИ ВЕЛИКИЙ КАМІНЬ',plank:'ПІДНЯТИ ДОШКУ',beam:'ПІДНЯТИ БРУС',shard:'ПІДНЯТИ УЛАМОК',meat:'ПІДНЯТИ М’ЯСО',silk:'ЗІБРАТИ ПАВУТИННЯ',chitin:'ПІДНЯТИ ХІТИН',fang:'ПІДНЯТИ ІКЛО',sapling:'ЗІБРАТИ САДЖАНЕЦЬ'}[near.type]:plotLabel()||(skinReady()&&state!=='craft'?(skinTarget().sp.wolf?'ЗНЯТИ ШКІРУ':'РОЗІБРАТИ ТУШУ'):axeSide()&&(axeTree()||hewTarget())&&state!=='craft'?(hewTarget()?'ТЕСАТИ БРЕВНО':'РУБАТИ'):(recipeSide()||wrapReady())&&state!=='craft'?'КРАФТ':knapReady()&&state!=='craft'?(fireUnlitNear()?'ВИСІКТИ ІСКРУ':'УДАРИТИ КАМІНЬ'):bodyNear()&&state!=='craft'?'ПІДНЯТИ ТУШУ':axeSide()&&hewTarget()?'ТЕСАТИ БРЕВНО':axeSide()&&axeTree()?'РУБАТИ':toolSide('hammer')&&nearBoulder()?'РОЗБИТИ':toolSide('hoe')?'КОПАТИ':'ДІЯ');
   if($('hit').textContent!==label)$('hit').textContent=label;
+  {const pl=!!placing&&!carryLog;$('hit').classList.toggle('off',pl&&!placing.ok);$('hit').classList.toggle('go',pl&&placing.ok)}   // червона без дії, якщо місце зайняте; зелена, якщо вільно
 }
 
 /* ---------- крафт-меню, інструменти, валуни, грядки, рюкзаки ---------- */
-const hideGeo=new THREE.BoxGeometry(.5,.03,.4),bstoneGeo=new THREE.BoxGeometry(.32,.2,.24);
+const hideGeo=new THREE.BoxGeometry(.5,.03,.4),bstoneGeo=blockGeo;
 const hideMat=new THREE.MeshStandardMaterial({color:0x9a6b3f,roughness:1,flatShading:true}),
-  bstoneMat=new THREE.MeshStandardMaterial({color:0xc9c5b8,roughness:.95,flatShading:true});
+  bstoneMat=blockMat;
 const toolSide=t=>equipped&&equipped.type===t?'R':equippedL&&equippedL.type===t?'L':null;
 const swing=s=>{if(s==='R')input.attack=true;else input.attackL=true};
 const dropAt=(type,x,z)=>{addLoot(type,false);const it=loot[loot.length-1];it.once=true;it.g.position.set(Math.max(-59,Math.min(59,x)),0,Math.max(-59,Math.min(59,z)))};
@@ -1740,7 +2191,30 @@ function makeHoeGeo(base){
   const tip=base.userData.tip,head=new THREE.DodecahedronGeometry(.075,0);head.scale(.4,.9,1.7);head.translate(tip.x,tip.y-.02,tip.z+.07);
   return mergeGeometries([base.toNonIndexed(),head,ringsAt(tip,[-.045,0,.045])],true);
 }
+/* маленька палка: ресурс-стек (як камінь), береться в руку; ніж і багаття */
+function makeTwigGeo(){
+  const a=new THREE.CylinderGeometry(.012,.019,.36,6);a.translate(0,-.2,0);      // долоня на y=-.3: ~.08 м позаду кулака, ~.26 м попереду
+  const b=new THREE.CylinderGeometry(.006,.011,.09,5);b.rotateZ(-.9);b.translate(.03,-.12,0);
+  const g=mergeGeometries([a.toNonIndexed(),b.toNonIndexed()]);a.dispose();b.dispose();
+  g.userData.tip=new THREE.Vector3(0,-.04,0);return g;
+}
+const twigPileGeo=(()=>{const ps=[];[[.36,0,0],[.3,1.9,.03],[.26,-1.1,.055]].forEach(([L,ang,y])=>{const c=new THREE.CylinderGeometry(.011,.016,L,5);c.rotateZ(Math.PI/2);c.rotateY(ang);c.translate(0,y,0);ps.push(c.toNonIndexed())});return mergeGeometries(ps)})();
+const TWIG={type:'twig',name:'Маленька палка',dmg:14,reach:2.4,max:1,dur:1,geo:makeTwigGeo()};
+const isTwig=w=>!!w&&w.type==='twig';
+const twigFlyGeo=TWIG.geo.clone();twigFlyGeo.translate(0,.2,0);
+const heldTwig=()=>twigs>0&&(isTwig(equipped)||isTwig(equippedL));
+function fixTwigHands(){            // у руках не може бути більше маленьких паличок, ніж у рюкзаку
+  let n=(isTwig(equipped)?1:0)+(isTwig(equippedL)?1:0);
+  if(n>twigs&&isTwig(equippedL)){equippedL=null;n--}
+  if(n>twigs&&isTwig(equipped))equipped=null;
+}
 const shardGeo=(()=>{const g=new THREE.ConeGeometry(.035,.13,4);g.scale(1,1,.35);g.rotateZ(Math.PI/2);return g})();
+const silkGeo=(()=>{const g=new THREE.SphereGeometry(.08,7,5);g.scale(1.3,.55,1.3);return g})();
+const chitinGeo=(()=>{const g=new THREE.BoxGeometry(.2,.035,.15);return g})();
+const fangGeo=(()=>{const g=new THREE.ConeGeometry(.022,.17,5);g.rotateZ(Math.PI/2);return g})();
+const silkMat=new THREE.MeshStandardMaterial({color:0xe8ecef,roughness:.9,flatShading:true}),
+  chitinMat=new THREE.MeshStandardMaterial({color:0x30343e,roughness:.4,metalness:.2,flatShading:true}),
+  fangMat=new THREE.MeshStandardMaterial({color:0xefe7d2,roughness:.5,flatShading:true});
 const meatGeo=(()=>{const g=new THREE.DodecahedronGeometry(.1,0);g.scale(1.3,.55,.9);return g})();
 const shardMat=new THREE.MeshStandardMaterial({color:0x8d97a6,roughness:.5,flatShading:true}),
   sharpMat=new THREE.MeshStandardMaterial({color:0xe2c488,roughness:.9,flatShading:true}),
@@ -1762,77 +2236,111 @@ function makeKnifeGeo(){          // короткий хват (хват рук�
 }
 /* ---- рецепти: ctx 'stone' — камінь в одній руці й палка в іншій, ctx 'axe' — сокира й палка ---- */
 const RECIPES=[
+  {id:'twigsAxe',ctx:'axe',name:'Маленькі палки',desc:'Сокирою розрубати велику палку: 2 маленькі палки',twigsOut:2},
+  {id:'twigsKnee',ctx:'break',name:'Маленькі палки',desc:'Зламати велику палку об коліно: 2 маленькі палки',twigsOut:2},
   {id:'sharp',ctx:'axe',name:'Гостра палка',desc:'Заточена сокирою: більша шкода й дальність',
     make:st=>({type:'sstick',name:'Гостра палка',dmg:st.dmg+10,reach:+(st.reach+.5).toFixed(1),max:st.max,geo:makeSharpGeo(st.geo),mats:[stickMat,sharpMat]})},
   {id:'axe',ctx:'stone',name:'Кам’яна сокира',desc:'Рубає дерева',stones:1,rope:1,
     make:st=>({type:'axe',name:'Кам’яна сокира',dmg:st.dmg+25,reach:st.reach,max:30,geo:makeAxeGeo(st.geo),mats:[stickMat,stoneMat,yuccaMat]})},
   {id:'spear',ctx:'stone',name:'Спис',desc:'Довга дальність',shards:1,rope:1,
     make:st=>({type:'spear',name:'Кам’яний спис',dmg:st.dmg+12,reach:+(st.reach+1.2).toFixed(1),max:26,geo:makeSpearGeo(st.geo),mats:[stickMat,shardMat,yuccaMat]})},
-  {id:'knife',ctx:'stone',name:'Кам’яний ніж',desc:'Знімає шкіру й добуває м’ясо з тварин',shards:1,rope:1,
+  {id:'knife',ctx:'twig',name:'Кам’яний ніж',desc:'Знімає шкіру й добуває м’ясо з тварин',twigs:1,shards:1,rope:1,
     make:st=>({type:'knife',name:'Кам’яний ніж',dmg:38,reach:3,max:36,geo:makeKnifeGeo(),mats:[stickMat,shardMat,yuccaMat]})},
   {id:'hoe',ctx:'stone',name:'Мотика',desc:'Обробляє землю для посадки',stones:1,rope:1,
     make:st=>({type:'hoe',name:'Кам’яна мотика',dmg:Math.max(20,st.dmg-12),reach:st.reach,max:40,geo:makeHoeGeo(st.geo),mats:[stickMat,stoneMat,yuccaMat]})},
   {id:'hammer',ctx:'stone',name:'Кувалда',desc:'Розбиває валуни на каміння',stones:3,rope:2,minDmg:46,
     make:st=>({type:'hammer',name:'Кам’яна кувалда',dmg:st.dmg+50,reach:+Math.max(2.8,st.reach-.8).toFixed(1),max:24,geo:makeHammerGeo(st.geo),mats:[stickMat,stoneMat,yuccaMat]})}
 ];
+/* стартовий набір: по одному кожного інструмента (вимкнути: START_TOOLS=false) */
+const START_TOOLS=true;
+function giveStartTools(){
+  for(const id of ['sharp','axe','spear','knife','hoe','hammer']){
+    const r=RECIPES.find(x=>x.id===id),st=makeStick();
+    st.geo=makeStickGeo();const tl=r.make(st);tl.id=st.id;tl.dur=tl.max;sticks.push(tl);
+  }
+  refreshInv();
+}
 function recipeStatus(r,st){
   const miss=[];
   if(r.stones&&stones<r.stones)miss.push(`камінь ${stones}/${r.stones}`);
-  if(r.shards&&shards<r.shards)miss.push(`гострий уламок ${shards}/${r.shards}`);
+  if(r.shards&&shards+fangs<r.shards)miss.push(`гострий уламок чи ікло ${shards+fangs}/${r.shards}`);
   if(r.rope&&rope<r.rope)miss.push(`мотузка ${rope}/${r.rope}`);
+  if(r.twigs&&twigs<r.twigs)miss.push(`маленька палка ${twigs}/${r.twigs}`);
+  if(r.twigsOut&&room(twigs,TWIG_MAX)+TWIG_MAX<r.twigsOut)miss.push('немає місця для паличок');
+  if(r.ctx==='twig'&&cells()+1-(nst(twigs,TWIG_MAX)-nst(twigs-(r.twigs||0),TWIG_MAX))>BAG_SIZE)miss.push('немає місця в рюкзаку');
   if(r.leaves&&leaves<r.leaves)miss.push(`юка ${leaves}/${r.leaves}`);
   if(r.minDmg&&st.dmg<r.minDmg)miss.push('потрібна міцніша палка');
   return {ok:!miss.length,why:miss.join(', ')};
 }
-function closeCraft(){craftOpen=false;$('craft').style.display='none'}
+function closeCraft(){hewMenuTr=null;craftOpen=false;$('craft').style.display='none'}
 function openCraft(){craftOpen=true;renderCraft();$('craft').style.display='block'}
 function renderCraft(){
+  if(hewMenuTr){renderHewMenu();return}
   const box=$('craft');box.innerHTML='';
   const h=document.createElement('h3');h.textContent='Що зробити?';box.appendChild(h);
   const c=craftCtx(),st=c&&c.st;
-  for(const r of RECIPES){
-    if(c&&r.ctx!==c.kind)continue;
+  for(const r of c?RECIPES:[]){
+    if(r.ctx!==c.kind)continue;
     const s=st?recipeStatus(r,st):{ok:false,why:'потрібна палка й камінь або сокира в руках'};
     const cost=[];
     if(r.stones)cost.push('камінь ×'+r.stones);
-    if(r.shards)cost.push('гострий уламок ×'+r.shards);
+    if(r.shards)cost.push('гострий уламок чи ікло ×'+r.shards);
+    if(r.twigs)cost.push('маленька палка ×'+r.twigs);
     if(r.rope)cost.push('мотузка ×'+r.rope);
     if(r.leaves)cost.push('юка ×'+r.leaves);
+    if(r.twigsOut)cost.push('велика палка зникає');
     if(r.minDmg)cost.push('міцна палка');
     if(r.ctx==='axe')cost.push('сокира тупиться');
     const b=document.createElement('button');b.type='button';b.className='st rc';b.disabled=!s.ok;
     b.innerHTML=r.name+'<small>'+r.desc+(cost.length?' · '+cost.join(', '):'')+(s.ok?'':' — не вистачає: '+s.why)+'</small>';
     b.onclick=()=>startCraft(r);box.appendChild(b);
   }
+  appendWrapRecipes(box);
   const cb=document.createElement('button');cb.type='button';cb.className='st';cb.textContent='Закрити';cb.onclick=closeCraft;box.appendChild(cb);
 }
 function startCraft(r){
   const c=craftCtx();
   if(!c||c.kind!==r.ctx||!recipeStatus(r,c.st).ok)return;
   closeCraft();craftRecipe=r;
-  work=r.ctx==='axe'?{kind:'sharpen',dur:2.4,n:0,side:c.axSide,stickSide:c.side}:{kind:'bind',dur:CRAFT_DUR,side:'R'};
-  setState('craft');toast(r.ctx==='axe'?'Заточую палку сокирою…':'Роблю: '+r.name+'…');
+  work=r.ctx==='axe'?{kind:'sharpen',dur:2.4,n:0,side:c.axSide,stickSide:c.side}:r.ctx==='break'?{kind:'breakstick',dur:1.5,n:0,side:'R'}:{kind:'bind',dur:CRAFT_DUR,side:'R'};
+  setState('craft');toast(r.ctx==='break'?'Ламаю палку об коліно…':r.twigsOut?'Рублю палку на маленькі…':r.ctx==='axe'?'Заточую палку сокирою…':'Роблю: '+r.name+'…');
 }
 /* ---- рецепти без рук: мотузка й рюкзаки (панель рюкзака) ---- */
-const NAMES={leaves:'юка',rope:'мотузка',hides:'шкіра'};
-const stock=()=>({leaves,rope,hides});
+const NAMES={twigs:'маленькі палки',leaves:'юка',rope:'мотузка',hides:'шкіра',silk:'павутиння',sticks:'палки',planks:'дошки',stones:'камені'};
+const stock=()=>({twigs,leaves,rope,hides,silk,sticks:sticks.filter(s=>s.type==='stick').length,stones});
 function setBag(n){
   BAG_SIZE=n;if(bagMesh)bagMesh.scale.setScalar(100*(n===16?1.25:n===32?1.5:1));
   toast('Новий рюкзак: '+n+' клітинок');
 }
+let fireBuilt=false;      // вогнище збудоване: відкриваються рюкзаки, козли й підлога
 const GENERAL=[
-  {id:'rope',name:'Мотузка',desc:'1 шт. з волокон юки',cost:{leaves:3},show:()=>true,full:()=>rope>=ROPE_MAX,make:()=>{rope++;toast('Сплела мотузку ('+rope+')')}},
-  {id:'bag16',name:'Рюкзак на 16 клітинок',desc:'Більше місця',cost:{rope:4,leaves:6},show:()=>BAG_SIZE<16,make:()=>setBag(16)},
-  {id:'bag32',name:'Великий рюкзак на 32',desc:'Потрібен рюкзак на 16',cost:{hides:4,rope:6,leaves:10},show:()=>BAG_SIZE===16,make:()=>setBag(32)}
+  {id:'rope',name:'Мотузка',desc:'1 шт. з волокон юки',cost:{leaves:3},show:()=>true,full:()=>room(rope,ROPE_MAX)<1,make:()=>{rope++;toast('Сплела мотузку ('+rope+')')}},
+  {id:'rope2',name:'Мотузка з павутиння',desc:'1 шт., міцніша й швидша за юку',cost:{silk:2},show:()=>silk>0,full:()=>room(rope,ROPE_MAX)<1,make:()=>{rope++;toast('Сплела мотузку з павутиння ('+rope+')')}},
+  {id:'campfire',name:'Вогнище',desc:'Ставиш прозорий проєкт без ресурсів, далі носиш по одному: 6 великих каменів і 5 маленьких паличок. Збудоване розширює зону будівництва; не горить: спершу висікти іскру',cost:{},show:()=>true,can:()=>placing?'Спершу встанови попередній об’єкт':null,make:()=>startPlacing('campfire')},
+  {id:'bag16',name:'Рюкзак на 16 клітинок',desc:'Більше місця',cost:{rope:4,leaves:6},show:()=>fireBuilt&&BAG_SIZE<16,make:()=>setBag(16)},
+  {id:'bag32',name:'Великий рюкзак на 32',desc:'Потрібен рюкзак на 16',cost:{hides:4,rope:6,leaves:10},show:()=>fireBuilt&&BAG_SIZE===16,make:()=>setBag(32)},
+  {id:'trestle',name:'Козли',desc:'Підставка для бревна; місце вибираєш сам після крафту',cost:{sticks:8,rope:4},show:()=>fireBuilt,wrap:true,can:()=>placing?'Спершу встанови попередні козли':null,make:u=>startPlacing('trestle',{rope:4,sticks:u})},
+  {id:'wallS',name:'Стіновий блок: глуха стіна',desc:'1×1. Прозорий проєкт на край підлоги або на інший стіновий блок, далі носиш 2 бруси й 6 дощок',cost:{},show:()=>fireBuilt,wrap:true,can:()=>placing?'Спершу встанови попередній об\u2019єкт':null,make:()=>startPlacing('wallS')},
+  {id:'wallW',name:'Стіновий блок: віконний',desc:'1×1, проріз під майбутнє вікно: знизу дошка-підвіконня, зверху 1 дошка. На підлозі або на іншому стіновому блоці; до 2 брусів і 2 дошки',cost:{},show:()=>fireBuilt,wrap:true,can:()=>placing?'Спершу встанови попередній об\u2019єкт':null,make:()=>startPlacing('wallW')},
+  {id:'wallD',name:'Стіновий блок: дверний',desc:'1×2, проріз під двері. Лише на підлозі; 2 бруси й 2 дошки (спільний брус ділять сусідні блоки)',cost:{},show:()=>fireBuilt,wrap:true,can:()=>placing?'Спершу встанови попередній об\u2019єкт':null,make:()=>startPlacing('wallD')},
+  {id:'wallH',name:'Півстіна 0.5 м',desc:'Низька стіна 1×0.5. На підлозі або на іншому блоці; 2 бруси (спільний ділять сусідні блоки) й 3 дошки',cost:{},show:()=>fireBuilt,wrap:true,can:()=>placing?'Спершу встанови попередній об\u2019єкт':null,make:()=>startPlacing('wallH')},
+  {id:'ring',name:'Армопояс',desc:'Брус по верху замкненого контуру стін: стіни мають стояти по всьому краю підлоги, а висоти — різнитись не більше ніж на 1 м; армопояс лягає на найвищі. Так можна зробити й напівпідвал: низькі стіни, армопояс, перекриття. Бруси лягають лише по зовнішньому периметру підлоги чи групи підлог (на 1×1 — 4, на 2×1 — 6), один армопояс на всю групу. Бруси — теши їх з бревна на козлах (кнопка «Тесати: брус»). До нього кріпиться перекриття',cost:{},show:()=>fireBuilt,wrap:true,can:()=>placing?'Спершу встанови попередній об\u2019єкт':null,make:()=>startPlacing('ring')},
+   {id:'slab',name:'Перекриття',desc:'Стеля нижнього поверху і підлога верхнього: лягає на висоті армопояса. На збудовану підлогу, коли на ній збудований армопояс; 3 бруси й 5 дощок. Зверху можна ставити стіни 2-го поверху',cost:{},show:()=>fireBuilt,wrap:true,can:()=>placing?'Спершу встанови попередній об\u2019єкт':null,make:()=>startPlacing('slab')},
+  {id:'floor',name:'Підлога',desc:'Ставиш прозорий проєкт без ресурсів, далі носиш по одній: 3 палиці й 5 дощок',cost:{},show:()=>fireBuilt,wrap:true,can:()=>placing?'Спершу встанови попередній об\u2019єкт':null,make:()=>startPlacing('floor')},
+  {id:'demolish',name:'Демонтаж',desc:'Режим розбирання: наведи рамку на збудовану чи заплановану споруду (стіну, підлогу, армопояс, перекриття), ДІЯ — розібрати на бруси, палиці й дошки, вони лежать поруч. Знімати можна лише згори вниз',cost:{},show:()=>fireBuilt,can:()=>placing?'Спершу заверши будівництво':null,make:()=>startDemolish()}
 ];
 function craftGeneral(g){
   const s=stock();
   for(const k in g.cost)if(s[k]<g.cost[k])return toast('Не вистачає матеріалів');
   if(g.full&&g.full())return toast('Забагато, більше не вмістити');
-  const bk={leaves,rope,hides},bs=BAG_SIZE;
-  leaves-=g.cost.leaves||0;rope-=g.cost.rope||0;hides-=g.cost.hides||0;
-  g.make();
-  if(cells()>BAG_SIZE){({leaves,rope,hides}=bk);BAG_SIZE=bs;toast('У рюкзаку немає місця для результату')}
+  if(g.can){const why=g.can();if(why)return toast(why)}      // місце для об'єкта у світі перевіряємо до списання матеріалів
+  const bk={leaves,rope,hides,silk},bs=BAG_SIZE;
+  leaves-=g.cost.leaves||0;rope-=g.cost.rope||0;hides-=g.cost.hides||0;silk-=g.cost.silk||0;
+  const used=g.cost.sticks?useSticks(g.cost.sticks):[];
+  stones-=g.cost.stones||0;
+  {const h=w=>!!w&&w.type==='stone';if(h(equipped)&&stones<1)equipped=null;if(h(equippedL)&&stones<(h(equipped)?2:1))equippedL=null}   // камінь зник із рюкзака: не лишається в руці
+  g.make(used);
+  if(cells()>BAG_SIZE){({leaves,rope,hides,silk}=bk);BAG_SIZE=bs;toast('У рюкзаку немає місця для результату')}
   refreshInv();
 }
 /* ---- валуни: кувалда розбиває їх на каміння та будівельні камені ---- */
@@ -1868,18 +2376,829 @@ function nearBoulder(){
   }
   return best;
 }
+function nearRock(){                 // великий камінь на землі перед гравцем
+  let best=null,bd=1.9;
+  for(const it of loot){
+    if(it.type!=='bigstone'||!it.g.visible)continue;
+    const dx=it.g.position.x-pos.x,dz=it.g.position.z-pos.z,d=Math.hypot(dx,dz);
+    if(d<bd&&Math.abs(angDiff(faceYaw,Math.atan2(dx,dz)))<1.3){bd=d;best=it}
+  }
+  return best;
+}
+function smashRock(it){
+  it.hp=(it.hp||2)-1;shake=.2;
+  const x=it.g.position.x,z=it.g.position.z,pt=new THREE.Vector3(x,.3,z);
+  burst(pt,'stone',6,2.2,chipGeo);burst(pt,'spark',4,2.2,chipGeo);
+  if(it.hp>0)return toast('Камінь тріскається: ще '+it.hp);
+  burst(pt,'rock',12,2.8,chunkGeo);
+  if(near===it)near=null;
+  scene.remove(it.g);loot.splice(loot.indexOf(it),1);
+  const n=irand(3,5);for(let k=0;k<n;k++)dropAt('stone',x+rand(-.9,.9),z+rand(-.9,.9));
+  toast('Великий камінь розбито: каміння ×'+n);
+}
 function smash(b){
-  b.hp--;shake=.25;b.m.scale.multiplyScalar(.94);b.col[2]*=.95;
+  b.hp--;shake=.25;      // валун не зменшується: від удару лише летять шматочки
+  {const dx=b.x-pos.x,dz=b.z-pos.z,d=Math.hypot(dx,dz)||1,k=Math.max(0,d-b.col[2]*.9)/d,out={x:-dx/d,z:-dz/d};   // точка удару на поверхні з боку гравця
+   const pt=new THREE.Vector3(pos.x+dx*k+rand(-.15,.15),.5+rand(0,.55),pos.z+dz*k+rand(-.15,.15));
+   burst(pt,'spark',6,2.2,chipGeo,out);burst(pt,'stone',8,2.2,chipGeo,out);burst(pt,'rock',b.hp>0?7:14,2.6,chunkGeo,out)}
   if(b.hp>0)return toast('Валун тріскається: ще '+b.hp);
+  burst(new THREE.Vector3(b.x,.7,b.z),'rock',22,3.2,chunkGeo);burst(new THREE.Vector3(b.x,.7,b.z),'stone',12,2.5);
   scene.remove(b.m);b.m.geometry.dispose();colliders.splice(colliders.indexOf(b.col),1);boulders.splice(boulders.indexOf(b),1);
-  const ns=irand(4,6),nb=irand(1,3);
+  const ns=irand(4,6),nb=irand(1,3),nr=irand(1,2);
   for(let k=0;k<ns;k++)dropAt('stone',b.x+rand(-1.7,1.7),b.z+rand(-1.7,1.7));
   for(let k=0;k<nb;k++)dropAt('bstone',b.x+rand(-1.7,1.7),b.z+rand(-1.7,1.7));
-  toast('Валун розбито: каміння ×'+ns+', будівельні камені ×'+nb);
+  for(let k=0;k<nr;k++)dropAt('bigstone',b.x+rand(-1.7,1.7),b.z+rand(-1.7,1.7));
+  toast('Валун розбито: каміння ×'+ns+', будівельні блоки ×'+nb+', великі камені ×'+nr+' (несуться двома руками)');
+}
+/* ---- козли: крафт з 8 палок і мотузки; бревно кладеться зверху кнопкою ДІЯ ---- */
+const trestles=[],TR_H=.9;        // TR_H — висота центру бревна, що лягло на козли
+const trWood=new THREE.MeshStandardMaterial({color:0x7b5b3a,roughness:1,flatShading:true}),trRope=new THREE.MeshStandardMaterial({color:0xb7a06a,roughness:1,flatShading:true});
+const _tu=new THREE.Vector3(0,1,0);
+let placing=null,ghost=null,invTab='bag';     // placing — об'єкт, що чекає встановлення; ghost — зона перед гравцем; invTab — вкладка вікна
+function useSticks(n){
+  const plain=sticks.filter(s=>s.type==='stick').sort((a,b)=>(a===equipped||a===equippedL)-(b===equipped||b===equippedL));   // спершу ті, що не в руках
+  const out=[];
+  for(const st of plain.slice(0,n)){
+    if(equipped===st)equipped=null;if(equippedL===st)equippedL=null;
+    sticks.splice(sticks.indexOf(st),1);out.push(st);
+  }
+  return out;
+}
+const TR_DIST=1.9,FLOOR_PLANKS=5;
+const PLACE_DEF={wallH:{hx:.65,hz:.1,name:'Півстіна'},slab:{hx:.76,hz:.65,name:'Перекриття'},ring:{hx:.76,hz:.65,name:'Армопояс'},wallS:{hx:.65,hz:.1,name:'Стіна'},wallW:{hx:.65,hz:.1,name:'Віконний блок'},wallD:{hx:.65,hz:.1,name:'Дверний блок'},trestle:{hx:.65,hz:.58,name:'Козли'},floor:{hx:.76,hz:.65,name:'Підлога'},campfire:{r:.85,name:'Вогнище'}};   // півсторони прямокутника-зони
+const floors=[],ghosts={},fireSites=[],walls=[],slabs=[],rings=[];
+const isWall=k=>typeof k==='string'&&k.startsWith('wall');
+const isMulti=k=>k==='floor'||k==='slab'||k==='ring'||isWall(k);      // ці об'єкти ставляться підряд, поки не натиснеш «Завершити»
+const cancelPlaceBtn=document.createElement('button');cancelPlaceBtn.type='button';cancelPlaceBtn.textContent='✕ Завершити';   // вихід із режиму підряд-встановлення
+Object.assign(cancelPlaceBtn.style,{position:'fixed',right:'12px',top:'46%',zIndex:'30',display:'none',padding:'10px 14px',borderRadius:'14px',border:'1px solid rgba(255,255,255,.35)',background:'rgba(20,30,26,.85)',color:'#fff',font:'600 15px system-ui,sans-serif'});
+cancelPlaceBtn.addEventListener('click',()=>{
+  if(demo){demo=false;toast('Демонтаж завершено');return}
+  const r=placing&&placing.refund,pk=placing&&placing.kind;placing=null;
+  if(r){stones+=r.stones||0;rope+=r.rope||0;if(r.sticks)sticks.push(...r.sticks);refreshInv();toast('Скасовано, матеріали повернуто')}   // вогнище й козли: ресурси не пропадають
+  else toast(isMulti(pk)?'Будівництво завершено':'Скасовано');
+});
+document.body.appendChild(cancelPlaceBtn);
+/* ---- демонтаж і видалення проєктів: червона рамка на споруді перед гравцем ---- */
+var demo=false,demoT=null;               // demo — режим демонтажу; demoT — споруда під рамкою
+const demoMark=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({color:0xe0463c,transparent:true,opacity:.35,depthWrite:false,depthTest:false}));demoMark.visible=false;demoMark.renderOrder=9;scene.add(demoMark);
+const delProjBtn=document.createElement('button');delProjBtn.type='button';delProjBtn.textContent='🗑 Видалити проєкт';
+delProjBtn.style.cssText=cancelPlaceBtn.style.cssText;delProjBtn.style.top='58%';delProjBtn.style.display='none';
+delProjBtn.addEventListener('click',()=>{const t=demoT;if(t&&!t.done&&removeStructure(t))toast('Проєкт видалено, матеріали лежать поруч')});
+document.body.appendChild(delProjBtn);
+const structType=o=>walls.includes(o)?'wall':floors.includes(o)?'floor':slabs.includes(o)?'slab':rings.includes(o)?'ring':null;
+function structBox(o){
+  const t=structType(o);
+  if(t==='wall'){const H=blockH(o.kind);return {x:o.x,y:o.y+H/2,z:o.z,yaw:o.yaw,sx:o.len,sy:H,sz:.3}}
+  if(t==='floor')return {x:o.x,y:.1,z:o.z,yaw:o.yaw,sx:1.6,sy:.2,sz:1.35};
+  if(t==='slab')return {x:o.x,y:o.y+.1,z:o.z,yaw:o.yaw,sx:1.6,sy:.2,sz:1.35};
+  return {x:o.x,y:o.y+.1,z:o.z,yaw:o.yaw,sx:1.75,sy:.2,sz:1.4};
+}
+function pickStructure(filter){          // найближча споруда до точки перед гравцем; з двох блоків в одному стовпі — вищий
+  const px=pos.x+Math.sin(faceYaw)*1.5,pz=pos.z+Math.cos(faceYaw)*1.5;
+  let best=null,bs=1.4;
+  for(const [list,bias] of [[walls,0],[rings,.05],[slabs,0],[floors,.15]])for(const o of list){
+    if(filter&&!filter(o))continue;
+    const sc=(o.pts?Math.min(...o.pts.map(p=>Math.hypot(p[0]-px,p[1]-pz))):Math.hypot(o.x-px,o.z-pz))+bias-(list===walls?o.y*.03:0);
+    if(sc<bs){bs=sc;best=o}
+  }
+  return best;
+}
+function blockedReason(o){               // що стоїть зверху й не дає зняти споруду
+  const t=structType(o),d=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+  if(t==='wall'){
+    if(walls.some(w=>w!==o&&d(w,o)<.2&&w.y>o.y+.01))return 'Спершу зніми блок, що стоїть зверху';
+    if(rings.some(r=>r.tiles.some(t=>d(t,o)<.9)&&o.y<r.y-.01&&o.y+blockH(o.kind)>=r.y-.01))return 'Спершу зніми армопояс';
+  }else if(t==='ring'){if(slabs.some(q=>o.tiles.some(t2=>d(t2,q)<.2)))return 'Спершу зніми перекриття'}
+  else if(t==='slab'){if(walls.some(w=>w.y>=o.top-.01&&d(w,o)<.9))return 'Спершу зніми стіни другого поверху'}
+  else if(t==='floor'){if(walls.some(w=>(w.base||FLOOR_TOP)<=FLOOR_TOP+.01&&d(w,o)<.9)||rings.some(r=>r.tiles.includes(o))||slabs.some(q=>d(q,o)<.2))return 'Спершу зніми стіни, армопояс і перекриття на цій підлозі'}
+  return null;
+}
+function removeStructure(o){             // зняти споруду чи проєкт: те, що вже вкладено, лежить поруч з гравцем
+  const t=structType(o);if(!t)return false;
+  const why=blockedReason(o);if(why){toast(why);return false}
+  const h=o.have||{},drops=[];
+  for(let i=0;i<(h.stick||0);i++)drops.push(t==='floor'?'stick':'beam');
+  for(let i=0;i<(h.beam||0);i++)drops.push('beam');
+  for(let i=0;i<(h.plank||0);i++)drops.push('plank');
+  const list=t==='wall'?walls:t==='floor'?floors:t==='slab'?slabs:rings;list.splice(list.indexOf(o),1);
+  if(t==='wall'&&o.done&&o.cols)for(const c of o.cols){const i=colliders.indexOf(c);if(i>=0)colliders.splice(i,1)}
+  scene.remove(o.g);if(o.sprite)scene.remove(o.sprite);
+  drops.slice(0,40).forEach((type,i)=>{
+    addLoot(type,false);const it=loot[loot.length-1];it.once=true;
+    const a=i*2.4+rand(0,.5),r=.8+.1*(i%6);
+    it.g.position.set(pos.x+Math.cos(a)*r,pos.y,pos.z+Math.sin(a)*r);it.g.visible=true;
+  });
+  return true;
+}
+function startDemolish(){
+  closeCraft();$('inv').style.display='none';placing=null;demo=true;
+  toast('Демонтаж: наведи червону рамку на споруду й натисни РОЗІБРАТИ. Знімай згори вниз. ✕ Завершити — вихід');
+}
+function demolishNow(){
+  const t=demoT;if(!t)return toast('Наведи рамку на споруду чи проєкт');
+  const done=t.done;if(removeStructure(t))toast(done?'Розібрано на деталі: вони лежать поруч':'Проєкт видалено, матеріали лежать поруч');
+}
+function updateDemo(){
+  const t=demo?pickStructure():placing?pickStructure(o=>!o.done):null;
+  demoT=t;demoMark.visible=!!t;
+  if(t){const b=structBox(t);demoMark.position.set(b.x,b.y,b.z);demoMark.rotation.y=b.yaw;demoMark.scale.set(b.sx,b.sy,b.sz);demoMark.material.color.setHex(blockedReason(t)?0xe0b03c:0xe0463c)}
+  delProjBtn.style.display=placing&&t?'block':'none';
+  if(demo&&cancelPlaceBtn.textContent!=='✕ Завершити')cancelPlaceBtn.textContent='✕ Завершити';
+}
+const nailGeo=new THREE.CylinderGeometry(.014,.014,.012,6),nailMat=new THREE.MeshStandardMaterial({color:0x2b2b2b,roughness:.6,flatShading:true});
+function makeFloorParts(){             // 3 палиці вздовж (опори) + 5 дощок поперек; кожна частина окремо, щоб будувати поштучно
+  const g=new THREE.Group(),sticksM=[],planksM=[];
+  for(const x of [-.62,.62,0]){        // порядок укладання: краї, потім центр
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(.045,.05,1.4,7),trWood);
+    m.rotation.x=Math.PI/2;m.position.set(x,.05,0);m.castShadow=m.receiveShadow=true;g.add(m);sticksM.push(m);
+  }
+  for(let i=0;i<FLOOR_PLANKS;i++){
+    const z=(i-2)*.26,px=rand(-.01,.01),m=new THREE.Mesh(new THREE.BoxGeometry(1.5+rand(-.02,.02),.06,.24),plankMat);
+    m.position.set(px,.13,z);m.rotation.y=rand(-.012,.012);m.castShadow=m.receiveShadow=true;g.add(m);planksM.push(m);
+    m.userData.nails=[];
+    for(const x of [-.62,.62])for(const dz of [-.07,.07]){const n=new THREE.Mesh(nailGeo,nailMat);n.position.set(x-px,.036,dz);m.add(n);m.userData.nails.push(n)}
+  }
+  return {g,sticks:sticksM,planks:planksM};
+}
+const makeFloorMesh=()=>makeFloorParts().g;
+function rectsOverlap(a,b){            // чи перетинаються два повернуті прямокутники {x,z,yaw,hx,hz}
+  const ax=[[Math.cos(a.yaw),-Math.sin(a.yaw)],[Math.sin(a.yaw),Math.cos(a.yaw)]],bx=[[Math.cos(b.yaw),-Math.sin(b.yaw)],[Math.sin(b.yaw),Math.cos(b.yaw)]];
+  const dx=b.x-a.x,dz=b.z-a.z;
+  for(const u of [ax[0],ax[1],bx[0],bx[1]]){
+    const d=Math.abs(dx*u[0]+dz*u[1]);
+    const ra=a.hx*Math.abs(u[0]*ax[0][0]+u[1]*ax[0][1])+a.hz*Math.abs(u[0]*ax[1][0]+u[1]*ax[1][1]);
+    const rb=b.hx*Math.abs(u[0]*bx[0][0]+u[1]*bx[0][1])+b.hz*Math.abs(u[0]*bx[1][0]+u[1]*bx[1][1]);
+    if(d>=ra+rb-.04)return false;
+  }
+  return true;
+}
+const ptInZone=(x,z)=>zoneCircles.some(c=>Math.hypot(x-c.x,z-c.z)<=c.r);
+const circleInZone=(x,z,r)=>zoneCircles.some(c=>Math.hypot(x-c.x,z-c.z)+r<=c.r+1e-6);
+function rectInZone(x,z,yaw,hx,hz){    // усі 4 кути прямокутника мають лежати в зоні будівництва
+  const c=Math.cos(yaw),s=Math.sin(yaw);
+  for(const [ox,oz] of [[hx,hz],[-hx,hz],[hx,-hz],[-hx,-hz]])if(!ptInZone(x+c*ox+s*oz,z-s*ox+c*oz))return false;
+  return true;
+}
+function placeFits(x,z,yaw,kind){      // чи вільна ділянка під об'єкт і чи вона всередині зони будівництва
+  const d=PLACE_DEF[kind];
+  if(Math.abs(x)>57||Math.abs(z)>57)return false;
+  if(Math.hypot(x-TOWER.x,z-TOWER.z)<9)return false;
+  if(d.r){                              // коло (вогнище)
+    if(!circleInZone(x,z,d.r))return false;
+    for(const o of colliders)if(Math.hypot(o[0]-x,o[1]-z)<o[2]+d.r)return false;
+    for(const f of floors){
+      const dx=x-f.x,dz=z-f.z,c=Math.cos(f.yaw),s=Math.sin(f.yaw),lx=dx*c-dz*s,lz=dx*s+dz*c;
+      const qx=Math.max(-PLACE_DEF.floor.hx,Math.min(PLACE_DEF.floor.hx,lx)),qz=Math.max(-PLACE_DEF.floor.hz,Math.min(PLACE_DEF.floor.hz,lz));
+      if(Math.hypot(lx-qx,lz-qz)<d.r)return false;
+    }
+  }else{
+    const {hx,hz}=d;
+    if(!rectInZone(x,z,yaw,hx,hz))return false;
+    const c=Math.cos(yaw),s=Math.sin(yaw);
+    for(const o of colliders){
+      const dx=o[0]-x,dz=o[1]-z,lx=dx*c-dz*s,lz=dx*s+dz*c;
+      const qx=Math.max(-hx,Math.min(hx,lx)),qz=Math.max(-hz,Math.min(hz,lz));
+      if(Math.hypot(lx-qx,lz-qz)<o[2]+.05)return false;
+    }
+    const me={x,z,yaw,hx,hz};
+    for(const f of floors)if(rectsOverlap(me,{x:f.x,z:f.z,yaw:f.yaw,hx:PLACE_DEF.floor.hx,hz:PLACE_DEF.floor.hz}))return false;
+  }
+  for(const sp of spiders){
+    if(sp.state==='dead')continue;
+    if(Math.hypot(sp.root.position.x-x,sp.root.position.z-z)<1.6)return false;
+  }
+  return true;
+}
+function makeGhost(kind){              // підсвічена зона встановлення + прозорий попередній вигляд об'єкта
+  const g=new THREE.Group(),d=PLACE_DEF[kind];
+  const zm=new THREE.MeshBasicMaterial({color:0x3ddc6a,transparent:true,opacity:.35,depthWrite:false});
+  const zone=new THREE.Mesh(d.r?new THREE.CylinderGeometry(d.r,d.r,.03,32):new THREE.BoxGeometry(d.hx*2,.03,d.hz*2),zm);zone.position.y=.025;
+  const pm=new THREE.MeshBasicMaterial({color:0x3ddc6a,transparent:true,opacity:.4,depthWrite:false});
+  const pv=kind==='ring'?makeRingParts().g:isWall(kind)?makeWallParts(kind).g:kind==='floor'||kind==='slab'?makeFloorMesh():kind==='campfire'?makeCampfireMesh().g:makeTrestleMesh();
+  pv.traverse(o=>{if(o.isMesh){o.material=pm;o.castShadow=false;o.receiveShadow=false}});
+  const edge=new THREE.LineSegments(new THREE.EdgesGeometry(zone.geometry),new THREE.LineBasicMaterial({color:0xffffff}));edge.position.copy(zone.position);
+  g.add(zone,pv,edge);g.userData.mats=[zm,pm];g.userData.pv=pv;g.userData.zone=zone;g.userData.edge=edge;scene.add(g);return g;
+}
+const SNAP_R=1.8;                      // радіус примагнічування (від зони перед гравцем до місця біля сусідньої підлоги)
+function snapFloor(x,z){               // 4 стики навколо кожної підлоги: уздовж дощок (1.52 м) і впоперек (1.3 м = 5 дощок), без щілин
+  let best=null,bd=SNAP_R;
+  for(const f of floors){
+    if(ringOf(f))continue;      // армопояс уже охоплює цю плитку: розширювати підлогу не можна, спершу зніми армопояс
+    const c=Math.cos(f.yaw),s=Math.sin(f.yaw);
+    for(const [ox,oz] of [[1.52,0],[-1.52,0],[0,1.3],[0,-1.3]]){
+      const cx=f.x+c*ox+s*oz,cz=f.z-s*ox+c*oz,d=Math.hypot(cx-x,cz-z);
+      if(d<bd&&placeFits(cx,cz,f.yaw,'floor')){bd=d;best={x:cx,z:cz,yaw:f.yaw}}
+    }
+  }
+  return best;
+}
+function updatePlacing(){              // зона завжди перед персонажем і повертається разом з ним
+  for(const k in ghosts)ghosts[k].visible=false;
+  zoneViz.visible=!!placing;                      // зона будівництва видна лише в режимі будівництва
+  cancelPlaceBtn.style.display=placing||demo?'block':'none';
+  if(placing){const tx=isMulti(placing.kind)?'✕ Завершити':'✕ Скасувати';if(cancelPlaceBtn.textContent!==tx)cancelPlaceBtn.textContent=tx}
+  updateDemo();
+  if(!placing)return;
+  const g=ghosts[placing.kind];
+  let x=pos.x+Math.sin(faceYaw)*TR_DIST,z=pos.z+Math.cos(faceYaw)*TR_DIST,yaw=faceYaw;
+  if(placing.kind==='floor'){const sn=snapFloor(x,z);if(sn){x=sn.x;z=sn.z;yaw=sn.yaw}}      // підлога примагнічується до сусідньої
+  if(placing.kind==='campfire'&&!fires.length&&!fireSites.length){x=0;z=0}      // перше вогнище завжди по центру зони
+  let gy=0,gs=1;
+  if(isWall(placing.kind)){const sn=snapWall(x,z,placing.kind);placing.sn=sn;if(sn){x=sn.x;z=sn.z;yaw=sn.yaw;gy=sn.y;gs=sn.len/WU}}
+  if(placing.kind==='ring'){const rs=snapRing(x,z);placing.rs=rs;if(rs){x=rs.x;z=rs.z;yaw=rs.yaw}
+    const rk=rs?rs.key:'';if(g.userData.rk!==rk){g.userData.rk=rk;g.remove(g.userData.pv);g.userData.pv.traverse(o=>{if(o.isMesh)o.geometry.dispose()});const npv=makeRingParts(rs?rs.tiles:null).g;npv.traverse(o=>{if(o.isMesh){o.material=g.userData.mats[1];o.castShadow=false;o.receiveShadow=false}});g.add(npv);g.userData.pv=npv}
+    g.userData.zone.visible=g.userData.edge.visible=!rs;gy=rs?rs.y:(ringInfo&&ringInfo.y!=null?ringInfo.y:WALL_TOP)}
+  if(placing.kind==='slab'){const ss=snapSlab(x,z);placing.ss=ss;if(ss){x=ss.x;z=ss.z;yaw=ss.yaw}gy=ss?ss.y:SLAB_Y}
+  placing.x=x;placing.z=z;placing.yaw=yaw;placing.ok=isWall(placing.kind)?!!placing.sn:placing.kind==='slab'?!!placing.ss:placing.kind==='ring'?!!placing.rs:placeFits(x,z,yaw,placing.kind);
+  g.position.set(x,gy,z);g.rotation.y=yaw;g.scale.x=gs;g.visible=state!=='death';
+  for(const m of g.userData.mats)m.color.setHex(placing.ok?0x3ddc6a:0xe0463c);
+}
+function startPlacing(kind='trestle',refund=null){
+  demo=false;placing={kind,ok:false,x:0,z:0,yaw:0,refund};
+  if(!ghosts[kind])ghosts[kind]=makeGhost(kind);
+  closeCraft();$('inv').style.display='none';
+  toast(kind==='ring'?'Став армопояс на підлогу із замкненим контуром стін (перепад висот стін до 1 м): він ляже на найвищі стіни. Зелена зона — можна, тоді ВСТАНОВИТИ. Далі носи бруси по одному':kind==='slab'?'Став перекриття на збудовану підлогу, з готовим армопоясом: зелена зона — можна, тоді ВСТАНОВИТИ. Далі носи бруси й дошки по одній':isWall(kind)?'Став блок на край збудованої підлоги або на інший стіновий блок: зелена зона — можна, тоді ВСТАНОВИТИ. Далі носи бруси й дошки по одній':kind==='floor'?'Обери місце для підлоги: зелена зона — вільно, тоді ВСТАНОВИТИ. Далі носи палиці й дошки по одній':kind==='campfire'?(!fires.length&&!fireSites.length?'Перше вогнище стане точно в центрі зони. Натисни ВСТАНОВИТИ, далі носи великі камені й палки по одному':'Обери місце для вогнища в блакитній зоні: зелена — вільно, тоді ВСТАНОВИТИ. Далі носи великі камені й палки по одному'):'Козли готові. Зелена зона — вільно: натисни ВСТАНОВИТИ');
+}
+function placeNow(){
+  if(!placing.ok)return toast(placing.kind==='ring'?(ringInfo&&ringInfo.why)||'Армопояс стає на підлогу із замкненим контуром збудованих стін (перепад висот до 1 м)':placing.kind==='slab'?'Перекриття стає на збудовану підлогу, де вже збудований армопояс':isWall(placing.kind)?'Сюди блок не стане: край збудованої підлоги або стіновий блок (дверний — лише на підлозі)':'Місце зайняте (червона зона). Відійди на вільне місце');
+  const {x,z,yaw,kind}=placing;
+  if(isWall(kind)){
+    createWallSite(placing.sn,kind);
+  }else if(kind==='ring'){
+    createRingSite(placing.rs);
+  }else if(kind==='slab'){
+    createSlabSite(placing.ss);
+  }else if(kind==='floor'){
+    createSite(x,z,yaw);
+  }else if(kind==='campfire'){
+    createFireSite(x,z);
+  }else{
+    const g=makeTrestleMesh();g.position.set(x,0,z);g.rotation.y=yaw;scene.add(g);
+    const col=[x,z,.65];colliders.push(col);trestles.push({x,z,yaw,g,col,log:null});
+    toast('Козли поставлено. З бревном в руках підійди й натисни ДІЯ');
+  }
+  if(!isMulti(kind))placing=null;      // підлогу можна ставити підряд, поки не натиснеш «Завершити»
+}
+/* ---- будівельний майданчик: ставиш прозорий проєкт без ресурсів, далі носиш палиці й дошки по одній ---- */
+const siteGhostMat=new THREE.MeshBasicMaterial({color:0x8fd0ff,transparent:true,opacity:.3,depthWrite:false}),siteLineMat=new THREE.LineBasicMaterial({color:0xcfeaff});
+const carriedPlank=()=>carryLog&&!carryBody&&carryKind==='plank';
+const carriedBeam=()=>carryLog&&!carryBody&&carryKind==='beam';
+const needsBeam=f=>!f.done&&((f.need.beam&&f.have.beam<f.need.beam)||(f.beamPosts&&f.have.stick<f.need.stick));
+const heldStick=()=>plainStick(equipped)?equipped:plainStick(equippedL)?equippedL:null;
+const heldStone=()=>stones>0&&((!!equipped&&equipped.type==='stone')||(!!equippedL&&equippedL.type==='stone'));
+function updateSiteLabel(st){          // напис над майданчиком: що потрібно і скільки вже є
+  const c=st.cv.getContext('2d');c.clearRect(0,0,512,140);
+  c.fillStyle='rgba(14,24,20,.82)';c.fillRect(6,6,500,128);c.strokeStyle='rgba(207,234,255,.9)';c.lineWidth=3;c.strokeRect(6,6,500,128);
+  c.textAlign='center';c.fillStyle='#fff';c.font='bold 40px system-ui,sans-serif';c.fillText(st.title||'Підлога',256,54);
+  c.font='bold 34px system-ui,sans-serif';
+  (st.cols||[['stick',st.beamPosts?'бруси':'палиці'],['plank','дошки']]).forEach(([k,n],i,a)=>{c.fillStyle=st.have[k]>=st.need[k]?'#7dff9a':'#ffd166';c.fillText(n+' '+st.have[k]+'/'+st.need[k],a.length>1?(i?372:148):256,108)});
+  
+  st.tex.needsUpdate=true;
+}
+function createSite(x,z,yaw){
+  const fp=makeFloorParts();fp.g.position.set(x,0,z);fp.g.rotation.y=yaw;scene.add(fp.g);
+  for(const m of [...fp.sticks,...fp.planks]){          // усе спочатку прозоре, з контуром
+    m.userData.real=m.material;m.material=siteGhostMat;m.castShadow=false;
+    const e=new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry),siteLineMat);m.add(e);m.userData.edge=e;
+    for(const n of m.userData.nails||[])n.visible=false;
+  }
+  const cv=document.createElement('canvas');cv.width=512;cv.height=140;
+  const tex=new THREE.CanvasTexture(cv);if(THREE.SRGBColorSpace)tex.colorSpace=THREE.SRGBColorSpace;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
+  sp.scale.set(1.9,.52,1);sp.position.set(x,1.35,z);sp.renderOrder=10;scene.add(sp);
+  const st={x,z,yaw,g:fp.g,parts:{stick:fp.sticks,plank:fp.planks},have:{stick:0,plank:0},need:{stick:3,plank:FLOOR_PLANKS},done:false,sprite:sp,cv,tex};
+  floors.push(st);updateSiteLabel(st);
+  toast('Проєкт підлоги встановлено. Став ще або натисни ✕ Завершити, щоб носити палиці й дошки');
+}
+/* ---- стінові блоки: глуха стіна, віконний (під майбутнє вікно) і дверний (1×2, проріз під двері) ---- */
+const WU=1.3,WH=1.04,WT=.16;
+const blockH=k=>k==='wallD'?WH*2:k==='wallH'?WH/2:WH;      // висота блока: півстіна 0.5 м, стіна/вікно 1 м, двері 2 м
+const STOREY=2.5*WH;      // висота поверху 2.5 м: двері 2 м + півстіна зверху, або дві стіни + півстіна
+const WALL_TOP=FLOOR_TOP+STOREY,RING_H=.15,RING_W=.18,RING_BEAMS=4,SLAB_Y=WALL_TOP,SLAB_TOP=SLAB_Y+FLOOR_TOP;      // перекриття лягає на 2 м стін; його поверхня — підлога 2-го поверху           // WU — ширина еталонного блока; WH — висота блока = 1 м (персонаж 1.82 од. = 1.75 м, тому 1 м = 1.04 од.); дверний 2 м
+function makeWallParts(kind,len=WU,skip=[false,false]){   // кожна частина окремо, щоб будувати поштучно: до 2 стояків (палиці) + дошки
+  const g=new THREE.Group(),sticksM=[],planksM=[],door=kind==='wallD',H=blockH(kind),row=WH/6,specs=[];
+  [-1,1].forEach((u,i)=>{if(skip[i])return;                 // кутовий стояк вже є в сусіднього блока: другий не робимо
+    const m=new THREE.Mesh(new THREE.BoxGeometry(WT,H,WT),beamMat);m.position.set(u*len/2,H/2,0);m.castShadow=m.receiveShadow=true;g.add(m);sticksM.push(m)});
+  if(kind==='wallS')for(let r=0;r<6;r++)specs.push([(r+.5)*row,row]);       // 6 дощок на всю висоту
+  else if(kind==='wallH')for(let r=0;r<3;r++)specs.push([(r+.5)*row,row]);    // півстіна 0.5 м: 3 дошки
+  else if(kind==='wallW')specs.push([5.5*row,row]);                          // зверху 1 дошка; внизу підвіконня (дошка, покладена плазом), між ними проріз під вікно
+  else for(const k of [0,1])specs.push([H-.05-k*.1,.1]);                    // двері: тонка перемичка вгорі, проріз у повний зріст
+  if(kind==='wallW'){                                         // підвіконня: дошка повернута на 90°, лежить плазом і трохи виступає з обох боків
+    const m=new THREE.Mesh(new THREE.BoxGeometry(len-WT-.01,.08,.26),plankMat);m.position.set(0,.04,0);m.castShadow=m.receiveShadow=true;g.add(m);planksM.push(m);m.userData.nails=[];
+  }
+  for(const [y,h] of specs){
+    const m=new THREE.Mesh(new THREE.BoxGeometry(len-WT-.01,h-.012,.08),plankMat);m.position.set(0,y,0);m.rotation.z=rand(-.01,.01);m.castShadow=m.receiveShadow=true;g.add(m);planksM.push(m);m.userData.nails=[];
+    for(const u of [-1,1]){const n=new THREE.Mesh(nailGeo,nailMat);n.rotation.x=Math.PI/2;n.position.set(u*(len/2-.14),0,.045);m.add(n);m.userData.nails.push(n)}
+  }
+  return {g,sticks:sticksM,planks:planksM};
+}
+function wallSlots(){                  // місця для блоків: 4 краї кожної збудованої підлоги (основа — підлога) і кожного збудованого перекриття (основа — підлога 2-го поверху)
+  const out=[],seen=new Set();
+  const add=(f,base)=>{
+    const c=Math.cos(f.yaw),s=Math.sin(f.yaw);
+    for(const [ox,oz,dy,len] of [[.76,0,Math.PI/2,WU],[-.76,0,Math.PI/2,WU],[0,.65,0,1.52],[0,-.65,0,1.52]]){
+      const x=f.x+c*ox+s*oz,z=f.z-s*ox+c*oz,k=x.toFixed(1)+','+z.toFixed(1)+','+base;if(seen.has(k))continue;seen.add(k);
+      out.push({x,z,yaw:f.yaw+dy,len,base,cx:f.x,cz:f.z});
+    }
+  };
+  for(const f of floors)if(f.done)add(f,FLOOR_TOP);
+  for(const s of slabs)if(s.done)add(s,s.top);
+  return out;
+}
+function snapWall(x,z,kind){           // найближчий дозволений слот: на підлозі/перекритті або на збудованому блоці; стовп блоків не вище поверху, а над збудованим армопоясом стіна вище не росте
+  let best=null,bd=SNAP_R+.5;const hk=blockH(kind),grp=floorGroups();
+  for(const sl of wallSlots()){
+    const d=Math.hypot(sl.x-x,sl.z-z);if(d>=bd)continue;
+    const ground=sl.base===FLOOR_TOP;
+    let lim=sl.base+STOREY;
+    if(ground){const ry=groupRingY(sl.cx,sl.cz,grp);lim=ry!=null?ry:WALL_TOP}
+    const col=walls.filter(w=>Math.abs(w.x-sl.x)<.2&&Math.abs(w.z-sl.z)<.2&&w.y>=sl.base-.01&&(!ground||w.y<lim-.01)).sort((a,b)=>b.y-a.y);
+    let y=sl.base;
+    if(col.length){const top=col[0];if(kind==='wallD'||!top.done)continue;      // двері — лише на основу; на двері можна ставити півстіну
+      y=top.y+blockH(top.kind)}
+    if(y+hk>lim+.01)continue;
+    bd=d;best={x:sl.x,z:sl.z,yaw:sl.yaw,len:sl.len,y,base:sl.base,cx:sl.cx,cz:sl.cz};
+  }
+  return best;
+}
+const RING_SAG=WH;                 // найбільше провисання контуру: стіни по краях можуть різнитись по висоті не більше ніж на 1 м
+const EDGES=[[.76,0],[-.76,0],[0,.65],[0,-.65]];      // середини країв підлоги в її локальних осях
+const edgePt=(f,ox,oz,k=1)=>{const c=Math.cos(f.yaw),s=Math.sin(f.yaw);return [f.x+c*ox*k+s*oz*k,f.z-s*ox*k+c*oz*k]};
+function floorGroups(){                // зв’язні групи збудованих підлог: сусідні плитки стикуються краєм, контур рахуємо по зовнішньому краю групи
+  const done=floors.filter(f=>f.done),map=new Map();
+  for(const f of done){
+    if(map.has(f))continue;
+    const grp=[f];map.set(f,grp);
+    for(let i=0;i<grp.length;i++)for(const [ox,oz] of EDGES){
+      const [nx,nz]=edgePt(grp[i],ox,oz,2),g=done.find(q=>!map.has(q)&&Math.hypot(q.x-nx,q.z-nz)<.3);
+      if(g){map.set(g,grp);grp.push(g)}
+    }
+  }
+  return map;
+}
+function columnTop(x,z,base){          // верх збудованого стовпа стін від основи (блоки лежать один на одному); null — стіни немає
+  let y=base;
+  for(let n=0;n<8;n++){
+    const w=walls.find(w=>w.done&&Math.abs(w.y-y)<.02&&Math.hypot(w.x-x,w.z-z)<.2);
+    if(!w)break;y=w.y+blockH(w.kind);
+  }
+  return y>base+.01?y:null;
+}
+function groupRingY(cx,cz,grp){        // висота вже поставленого армопояса в групі підлог (проєкт теж рахується), або null
+  const f=floors.find(q=>Math.hypot(q.x-cx,q.z-cz)<.2),tiles=f&&grp.get(f);if(!tiles)return null;
+  const r=rings.find(r=>r.tiles.some(q=>tiles.includes(q)));return r?r.y:null;
+}
+function contourInfo(f,grp=floorGroups()){   // чи є навколо підлоги замкнений контур стін і на якій висоті класти армопояс
+  const tiles=grp.get(f);if(!tiles)return {ok:false,why:'Підлога ще не добудована'};
+  let lo=1e9,hi=-1e9,miss=0;
+  for(const a of tiles)for(const [ox,oz] of EDGES){
+    const [nx,nz]=edgePt(a,ox,oz,2);
+    if(tiles.some(q=>Math.hypot(q.x-nx,q.z-nz)<.3))continue;      // спільний край двох плиток — внутрішній, стіна не потрібна
+    const [ex,ez]=edgePt(a,ox,oz),t=columnTop(ex,ez,FLOOR_TOP);
+    if(t==null)miss++;else{lo=Math.min(lo,t);hi=Math.max(hi,t)}
+  }
+  const hy=hi>-1e8?hi:null;
+  if(miss)return {ok:false,why:'Контур не замкнений: на '+miss+' '+(miss===1?'краї':'краях')+' підлоги немає збудованої стіни',y:hy};
+  if(hi-lo>RING_SAG+.01)return {ok:false,why:'Провисання контуру '+((hi-lo)/WH).toFixed(1)+' м — більше за 1 м. Підніми нижчі стіни',y:hy};
+  const ys=rings.filter(r=>r.tiles.some(q=>tiles.includes(q))).map(r=>r.y);
+  if(ys.length){
+    if(ys.some(v=>Math.abs(v-ys[0])>.02))return {ok:false,why:'На цій підлозі армопояси на різній висоті',y:ys[0]};
+    if(hi>ys[0]+.01)return {ok:false,why:'Стіни вищі за вже поставлений армопояс',y:ys[0]};
+    return {ok:true,y:ys[0]};
+  }
+  return {ok:true,y:hi};
+}
+const ringSupport=f=>contourInfo(f).ok;      // лишається для перевірки в headless-браузері
+const slabSupport=f=>{const r=rings.find(r=>r.done&&r.tiles.includes(f));return r?r.y:null};      // перекриттю потрібен збудований армопояс; висота перекриття = висота армопояса
+const ringOf=f=>rings.find(r=>r.tiles&&r.tiles.includes(f));      // армопояс, що охоплює цю плитку підлоги
+function ringLayout(tiles){            // бруси лише по зовнішньому периметру групи плиток: спільні краї (всередині) пропускаємо, у кутах довгий брус заходить на RING_W/2, короткий вкорочується
+  const verts=[],segs=[],W=RING_W;
+  const vid=(x,z)=>{let i=verts.findIndex(v=>Math.hypot(v.x-x,v.z-z)<.12);if(i<0){verts.push({x,z,inc:[]});i=verts.length-1}return i};
+  for(const a of tiles){
+    const c=Math.cos(a.yaw),s=Math.sin(a.yaw);
+    for(const [ox,oz] of EDGES){
+      const [nx,nz]=edgePt(a,ox,oz,2);
+      if(tiles.some(q=>q!==a&&Math.hypot(q.x-nx,q.z-nz)<.3))continue;      // край ділиться з сусідньою плиткою: внутрішній, бруса тут немає
+      const long=oz!==0,L=long?1.52:1.3,u=long?[c,-s]:[s,c],[ex,ez]=edgePt(a,ox,oz);
+      const sg={a,long,L,u,ex,ez,e:[0,0]};
+      verts[vid(ex-u[0]*L/2,ez-u[1]*L/2)].inc.push({sg,end:0});
+      verts[vid(ex+u[0]*L/2,ez+u[1]*L/2)].inc.push({sg,end:1});
+      segs.push(sg);
+    }
+  }
+  for(const v of verts){
+    if(v.inc.length===2&&v.inc[0].sg.long===v.inc[1].sg.long)continue;      // пряме продовження двох брусів: без заходу й без вкорочення
+    for(const {sg,end} of v.inc)sg.e[end]=sg.long?W/2:-W/2;
+  }
+  return segs.map(sg=>{const len=sg.L+sg.e[0]+sg.e[1],sh=(sg.e[1]-sg.e[0])/2;return {a:sg.a,long:sg.long,len,wx:sg.ex+sg.u[0]*sh,wz:sg.ez+sg.u[1]*sh}});
+}
+function makeRingParts(tiles){         // tiles — група підлог; без аргумента — одна плитка в нулі (для запасного вигляду)
+  tiles=tiles&&tiles.length?tiles:[{x:0,z:0,yaw:0}];
+  const lead=tiles[0],cl=Math.cos(lead.yaw),sl=Math.sin(lead.yaw);
+  const g=new THREE.Group(),beams=[],pts=[];
+  for(const b of ringLayout(tiles)){
+    const dx=b.wx-lead.x,dz=b.wz-lead.z,lx=cl*dx-sl*dz,lz=sl*dx+cl*dz;
+    const m=new THREE.Mesh(new THREE.BoxGeometry(b.long?b.len:RING_W,RING_H,b.long?RING_W:b.len),beamMat);
+    m.position.set(lx,RING_H/2,lz);m.rotation.y=b.a.yaw-lead.yaw;m.castShadow=m.receiveShadow=true;g.add(m);beams.push(m);pts.push([b.wx,b.wz]);
+  }
+  return {g,beams,pts};
+}
+let ringInfo=null;                     // чому армопояс не стає (причина) і на якій висоті стояв би
+function snapRing(x,z){                // найближча група збудованих підлог без армопояса, навколо якої замкнений контур стін; один армопояс на всю групу, на верх найвищих стін
+  let best=null,bd=SNAP_R+.8,near=null,nd=1e9;const grp=floorGroups(),seen=new Set();
+  for(const f of floors){
+    if(!f.done)continue;const tiles=grp.get(f);if(!tiles||seen.has(tiles))continue;seen.add(tiles);
+    if(tiles.some(t=>ringOf(t)))continue;
+    const d=Math.min(...tiles.map(t=>Math.hypot(t.x-x,t.z-z)));if(d>=SNAP_R+.8)continue;
+    const ci=contourInfo(tiles[0],grp),lead=tiles[0];
+    if(ci.ok){if(d<bd){bd=d;best={x:lead.x,z:lead.z,yaw:lead.yaw,y:ci.y,tiles:tiles.slice(),key:tiles.map(t=>t.x.toFixed(2)+','+t.z.toFixed(2)).join('|')}}}
+    else if(d<nd){nd=d;near=ci}
+  }
+  ringInfo=best?null:near;return best;
+}
+function createRingSite(rs){
+  const rp=makeRingParts(rs.tiles);rp.g.position.set(rs.x,rs.y,rs.z);rp.g.rotation.y=rs.yaw;scene.add(rp.g);
+  const mx=rs.tiles.reduce((q,t)=>q+t.x,0)/rs.tiles.length,mz=rs.tiles.reduce((q,t)=>q+t.z,0)/rs.tiles.length;
+  for(const m of rp.beams){
+    m.userData.real=m.material;m.material=siteGhostMat;m.castShadow=false;
+    const e=new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry),siteLineMat);m.add(e);m.userData.edge=e;
+  }
+  const cv=document.createElement('canvas');cv.width=512;cv.height=140;
+  const tex=new THREE.CanvasTexture(cv);if(THREE.SRGBColorSpace)tex.colorSpace=THREE.SRGBColorSpace;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
+  sp.scale.set(1.9,.52,1);sp.position.set(mx,rs.y+.9,mz);sp.renderOrder=10;scene.add(sp);
+  const st={x:rs.x,y:rs.y,z:rs.z,yaw:rs.yaw,tiles:rs.tiles,pts:rp.pts,g:rp.g,title:'Армопояс',msg:'Армопояс збудовано! Тепер можна класти перекриття',cols:[['beam','брус']],parts:{beam:rp.beams},have:{beam:0},need:{beam:rp.beams.length},done:false,sprite:sp,cv,tex};
+  rings.push(st);updateSiteLabel(st);
+  toast('Проєкт армопояса встановлено. Став ще або натисни ✕ Завершити, щоб носити бруси');
+}
+function snapSlab(x,z){                // перекриття повторює контур збудованої підлоги під ним і лягає на висоті її армопояса
+  let best=null,bd=SNAP_R+.8;
+  for(const f of floors){
+    if(!f.done||slabs.some(s=>Math.hypot(s.x-f.x,s.z-f.z)<.2))continue;
+    const d=Math.hypot(f.x-x,f.z-z),sy=slabSupport(f);if(d<bd&&sy!=null){bd=d;best={x:f.x,z:f.z,yaw:f.yaw,y:sy}}
+  }
+  return best;
+}
+function createSlabSite(ss){           // як підлога, але на висоті поверху; опори — бруси; поверхня — підлога 2-го поверху
+  const fp=makeFloorParts();for(const m of fp.sticks)m.material=beamMat;fp.g.position.set(ss.x,ss.y,ss.z);fp.g.rotation.y=ss.yaw;scene.add(fp.g);
+  for(const m of [...fp.sticks,...fp.planks]){
+    m.userData.real=m.material;m.material=siteGhostMat;m.castShadow=false;
+    const e=new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry),siteLineMat);m.add(e);m.userData.edge=e;
+    for(const n of m.userData.nails||[])n.visible=false;
+  }
+  const cv=document.createElement('canvas');cv.width=512;cv.height=140;
+  const tex=new THREE.CanvasTexture(cv);if(THREE.SRGBColorSpace)tex.colorSpace=THREE.SRGBColorSpace;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
+  sp.scale.set(1.9,.52,1);sp.position.set(ss.x,ss.y+1.35,ss.z);sp.renderOrder=10;scene.add(sp);
+  const st={x:ss.x,y:ss.y,top:ss.y+FLOOR_TOP,z:ss.z,yaw:ss.yaw,g:fp.g,title:'Перекриття',msg:'Перекриття збудовано!',parts:{stick:fp.sticks,plank:fp.planks},have:{stick:0,plank:0},need:{stick:3,plank:FLOOR_PLANKS},beamPosts:true,done:false,sprite:sp,cv,tex};
+  slabs.push(st);updateSiteLabel(st);
+  toast('Проєкт перекриття встановлено. Став ще або натисни ✕ Завершити, щоб носити бруси й дошки');
+}
+function bakeSite(st,keepSticks){      // готова споруда: дошки, цвяхи (і палиці підлоги) зливаємо за матеріалом у кілька мешів — у рази менше draw calls
+  if(!st.g||!st.parts||!st.parts.plank||st.baked)return;
+  const g=st.g,parts=[...(keepSticks?[]:st.parts.stick||[]),...st.parts.plank],buckets=new Map();
+  const addGeo=(mesh,mat4)=>{const ge=mesh.geometry.clone().applyMatrix4(mat4);let b=buckets.get(mesh.material);if(!b)buckets.set(mesh.material,b=[]);b.push(ge)};
+  for(const m of parts){
+    m.updateMatrix();addGeo(m,m.matrix);
+    for(const n of m.userData.nails||[]){n.updateMatrix();addGeo(n,m.matrix.clone().multiply(n.matrix))}
+  }
+  for(const [mat,geos] of buckets){const mg=mergeGeometries(geos,false);if(!mg)continue;const mesh=new THREE.Mesh(mg,mat);mesh.castShadow=true;mesh.receiveShadow=true;g.add(mesh)}
+  for(const m of parts){g.remove(m);if(m.userData.edge)m.userData.edge.geometry.dispose()}
+  st.baked=true;
+}
+function addWallColliders(st){         // глуха/віконна: суцільна лінія кіл; дверна: лише стояки, проріз вільний
+  const c=Math.cos(st.yaw),s=Math.sin(st.yaw),pts=[];
+  if(st.kind==='wallD')for(const u of [-1,1])pts.push([u*st.len/2,.045]);
+  else{const n=Math.ceil(st.len/.2);for(let i=0;i<n;i++)pts.push([(i+.5)/n*st.len-st.len/2,.11])}
+  st.cols=pts.map(([u,r])=>{const col=[st.x+c*u,st.z-s*u,r];col[5]=st.y;if(st.base>FLOOR_TOP+.01){col[3]=false;col[4]=st.base}colliders.push(col);return col});
+}
+function createWallSite(sn,kind){
+  const c=Math.cos(sn.yaw),s=Math.sin(sn.yaw),door=kind==='wallD';
+  const endPts=[-1,1].map(u=>[sn.x+c*u*sn.len/2,sn.z-s*u*sn.len/2]);
+  // кутовий/стиковий стояк спільний: якщо на цьому ж рівні вже є блок такої ж висоти з стояком у тій самій точці, свій не робимо
+  const hn=blockH(kind);   // стояк сусіда годиться, якщо він у цій точці й по висоті накриває весь наш блок (двері на 2 м накривають і блок другого ряду)
+  const skip=endPts.map(([px,pz])=>walls.some(w=>w.y<=sn.y+.01&&w.y+blockH(w.kind)>=sn.y+hn-.01&&w.endPts.some(([qx,qz])=>Math.hypot(px-qx,pz-qz)<.12)));
+  const wp=makeWallParts(kind,sn.len,skip);
+  if(sn.cx!=null&&(sn.x-sn.cx)*Math.sin(sn.yaw)+(sn.z-sn.cz)*Math.cos(sn.yaw)<0)      // цвяхи сидять на боці +z блока: якщо він дивиться всередину підлоги, перевертаємо їх назовні
+    for(const pl of wp.planks)for(const n of pl.userData.nails||[])n.position.z=-n.position.z;wp.g.position.set(sn.x,sn.y,sn.z);wp.g.rotation.y=sn.yaw;scene.add(wp.g);
+  const posts=[null,null];let pk=0;[0,1].forEach(i=>{if(!skip[i])posts[i]=wp.sticks[pk++]});
+  endPts.forEach(([px,pz],i)=>{                       // дверний стояк вищий: нижчі стояки сусідніх стін у цій точці прибираємо, щоб не було подвійних балок
+    if(skip[i])return;
+    for(const w of walls){
+      if(blockH(w.kind)>=hn-.01||w.y<sn.y-.01||w.y+blockH(w.kind)>sn.y+hn+.01)continue;   // нижчі стояки в межах висоти нового блока
+      const j=w.endPts.findIndex(([qx,qz])=>Math.hypot(px-qx,pz-qz)<.12),p=j<0?null:w.posts[j];if(!p)continue;
+      const idx=w.parts.stick.indexOf(p);w.posts[j]=null;if(idx<0)continue;
+      if(idx<w.have.stick)p.visible=false;                    // вже була покладена: просто ховаємо
+      else{w.parts.stick.splice(idx,1);w.g.remove(p);w.need.stick--}   // ще не була: прибираємо з проєкту й зі списку потреб
+      if(!w.done&&Object.keys(w.need).every(k=>w.have[k]>=w.need[k])){w.done=true;scene.remove(w.sprite);if(w.onDone)w.onDone()}else updateSiteLabel(w);
+    }
+  });
+  for(const m of [...wp.sticks,...wp.planks]){
+    m.userData.real=m.material;m.material=siteGhostMat;m.castShadow=false;
+    const e=new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry),siteLineMat);m.add(e);m.userData.edge=e;
+    for(const n of m.userData.nails||[])n.visible=false;
+  }
+  const cv=document.createElement('canvas');cv.width=512;cv.height=140;
+  const tex=new THREE.CanvasTexture(cv);if(THREE.SRGBColorSpace)tex.colorSpace=THREE.SRGBColorSpace;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
+  sp.scale.set(1.9,.52,1);sp.position.set(sn.x,sn.y+blockH(kind)+.35,sn.z);sp.renderOrder=10;scene.add(sp);
+  const T={wallS:'Стіна',wallH:'Півстіна 0.5 м',wallW:'Віконний блок',wallD:'Дверний блок'}[kind];
+  const st={x:sn.x,z:sn.z,yaw:sn.yaw,y:sn.y,base:sn.base,len:sn.len,kind,endPts,posts,title:T,msg:T+' збудовано!',g:wp.g,parts:{stick:wp.sticks,plank:wp.planks},have:{stick:0,plank:0},need:{stick:wp.sticks.length,plank:wp.planks.length},beamPosts:true,done:false,sprite:sp,cv,tex};
+  st.onDone=()=>{addWallColliders(st);bakeSite(st,true)};
+  walls.push(st);updateSiteLabel(st);
+  toast('Проєкт встановлено. Став ще або натисни ✕ Завершити, щоб носити бруси й дошки');
+}
+function siteNear(){
+  let best=null,bd=2.1;
+  for(const f of carriedBeam()?[...rings,...walls,...slabs].filter(needsBeam):[...floors,...fireSites,...walls,...slabs]){if(f.done)continue;const d=f.pts?Math.min(...f.pts.map(p=>Math.hypot(p[0]-pos.x,p[1]-pos.z))):Math.hypot(f.x-pos.x,f.z-pos.z);if(d<bd){bd=d;best=f}}
+  return best;
+}
+function siteDeliverKind(){            // що саме можна покласти на найближчий майданчик просто зараз
+  const st=siteNear();if(!st)return null;
+  if(st.need.stone&&carryLog&&!carryBody&&carryKind==='bigstone'&&!throwT&&st.have.stone<st.need.stone)return 'stone';
+  if(carriedBeam()&&!throwT&&needsBeam(st))return 'beam';
+  if(carriedPlank()&&!throwT&&st.need.plank&&st.have.plank<st.need.plank)return 'plank';
+  if(!placing&&!carryLog&&!st.beamPosts&&st.have.stick<st.need.stick&&(st.fire?heldTwig():heldStick()))return st.fire?'twig':'stick';
+  return null;
+}
+function siteDeposit(){
+  const kind=siteDeliverKind(),st=siteNear();if(!kind||!st)return;
+  const pk=kind==='twig'?'stick':kind==='beam'&&st.beamPosts?'stick':kind;
+  if(kind==='stone'||kind==='plank'||kind==='beam'){carryLog=false;thrown=true;throwT=0;carryMesh.visible=false}
+  else if(kind==='twig'){twigs--;fixTwigHands()}
+  else{
+    const spare=sticks.find(q=>q.type==='stick'&&q!==equipped&&q!==equippedL);      // спершу кладемо палиці з рюкзака, щоб не розлучатися з тією, що в руці
+    const w=spare||heldStick();                                                    // лишилась одна, тільки в руці: беремо її
+    if(equipped===w)equipped=null;if(equippedL===w)equippedL=null;
+    sticks.splice(sticks.indexOf(w),1);
+  }
+  const part=st.parts[pk][st.have[pk]];st.have[pk]++;
+  if(kind==='stone'){part.geometry=rockVars[carryVar];placeFireStone(part,part.userData.a)}      // у вогнищі лягає саме той камінь, який переніс гравець
+  part.material=part.userData.real;part.castShadow=true;if(part.userData.edge)part.userData.edge.visible=false;
+  for(const n of part.userData.nails||[])n.visible=true;
+  if(kind==='plank'||kind==='stone'||kind==='beam')setState(state,true);
+  refreshInv();
+  if(Object.keys(st.need).every(k=>st.have[k]>=st.need[k])){st.done=true;scene.remove(st.sprite);if(st.fire)finishFire(st);else{if(st.onDone)st.onDone();else if(!st.kind)bakeSite(st,false);toast(st.msg||'Підлогу збудовано!')}}
+  else{updateSiteLabel(st);toast(kind==='beam'?`Брус покладено: ${st.have[pk]}/${st.need[pk]}`:kind==='plank'?`Дошку покладено: ${st.have.plank}/${st.need.plank}`:kind==='stone'?`Камінь покладено: ${st.have.stone}/${st.need.stone}`:`${kind==='twig'?'Маленьку палку':'Палицю'} покладено: ${st.have.stick}/${st.need.stick}`)}
+}
+/* ---- зона будівництва: коло відродження (r=2 м) + розширення від кожного вогнища; видно лише в режимі будівництва ---- */
+const ZONE_BASE=2.0,ZONE_FIRE=16.0,zoneCircles=[{x:0,z:0,r:ZONE_BASE}];
+const zoneViz=new THREE.Group();zoneViz.visible=false;scene.add(zoneViz);
+const zoneDiscMat=new THREE.MeshBasicMaterial({color:0x7fd1ff,transparent:true,opacity:.13,depthWrite:false}),zoneRingMat=new THREE.MeshBasicMaterial({color:0x9fe0ff,transparent:true,opacity:.8,depthWrite:false});
+function rebuildZoneViz(){
+  while(zoneViz.children.length)zoneViz.remove(zoneViz.children[0]);
+  for(const c of zoneCircles){
+    const d=new THREE.Mesh(new THREE.CircleGeometry(c.r,48),zoneDiscMat);d.rotation.x=-Math.PI/2;d.position.set(c.x,.015,c.z);zoneViz.add(d);
+    const r=new THREE.Mesh(new THREE.RingGeometry(c.r-.08,c.r,64),zoneRingMat);r.rotation.x=-Math.PI/2;r.position.set(c.x,.02,c.z);zoneViz.add(r);
+  }
+}
+rebuildZoneViz();
+/* ---- вогнище: камені по колу, хмиз «шатром»; не горить, поки не висікти іскру; вигорає, лишає попіл ---- */
+const FIRE_BURN=120,FIRE_MAX=300,FUEL_V={log:90,plank:40,stick:25,twig:10},SPARK_CHANCE=.12,fires=[];
+const fireStoneMat=new THREE.MeshStandardMaterial({color:0x9a9d96,roughness:1,flatShading:true}),dirtMat=new THREE.MeshStandardMaterial({color:0x4a3828,roughness:1}),
+  ashMat=new THREE.MeshStandardMaterial({color:0x1c1a18,roughness:1,flatShading:true}),charMat=new THREE.MeshStandardMaterial({color:0x0e0d0c,roughness:1,flatShading:true});
+const flameMats=[0xff6a1a,0xffa62b,0xfff0a0].map(c=>new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:.88,depthWrite:false,side:THREE.DoubleSide}));
+const glowTex=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),g=x.createRadialGradient(64,64,0,64,64,64);
+  g.addColorStop(0,'rgba(255,190,90,.9)');g.addColorStop(.4,'rgba(255,120,30,.35)');g.addColorStop(1,'rgba(255,90,0,0)');x.fillStyle=g;x.fillRect(0,0,128,128);
+  const t=new THREE.CanvasTexture(c);if(THREE.SRGBColorSpace)t.colorSpace=THREE.SRGBColorSpace;return t})();
+const FIRE_STONES=6,FIRE_R=.62;
+function placeFireStone(m,a){            // довга вісь каменя лягає вздовж кола, щоб камені прилягали боками
+  m.geometry.computeBoundingBox();
+  m.position.set(Math.cos(a)*FIRE_R,Math.max(.1,m.geometry.boundingBox.max.x*.92),Math.sin(a)*FIRE_R);
+  m.rotation.set(0,Math.PI/2-a,Math.PI/2,'YXZ');
+}
+function makeCampfireMesh(){
+  const g=new THREE.Group();
+  const dirt=new THREE.Mesh(new THREE.CircleGeometry(.52,20),dirtMat);dirt.rotation.x=-Math.PI/2;dirt.position.y=.012;dirt.receiveShadow=true;g.add(dirt);
+  const stonesM=[],sticksM=[];
+  for(let i=0;i<FIRE_STONES;i++){               // 6 великих каменів щільним колом
+    const a=i/FIRE_STONES*Math.PI*2+rand(-.03,.03),m=new THREE.Mesh(rockVars[irand(0,rockVars.length-1)],rockMat);
+    m.userData.a=a;placeFireStone(m,a);m.castShadow=m.receiveShadow=true;g.add(m);stonesM.push(m);
+  }
+  const logs=new THREE.Group();g.add(logs);
+  for(let i=0;i<5;i++){                         // 5 коротких палок «шатром»
+    const a=i/5*Math.PI*2+rand(-.15,.15),b=new THREE.Vector3(Math.cos(a)*.34,0,Math.sin(a)*.34),a2=a+rand(-.5,.5);
+    const t=new THREE.Vector3(Math.cos(a2)*.07,.48+rand(-.04,.06),Math.sin(a2)*.07),d=new THREE.Vector3().subVectors(t,b),len=d.length();
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(.022,.03,len,6),trWood);
+    m.position.copy(b).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(_tu,d.normalize());m.castShadow=true;logs.add(m);sticksM.push(m);
+  }
+  const flames=new THREE.Group();flames.visible=false;flames.scale.setScalar(.7);g.add(flames);
+  [[.34,.9,0],[.24,1.15,1],[.14,1.35,2]].forEach(([r,h,k])=>{const c=new THREE.Mesh(new THREE.ConeGeometry(r,h,8,1,true),flameMats[k]);c.position.y=h/2;flames.add(c)});
+  const glow=new THREE.Mesh(new THREE.CircleGeometry(2.2,24),new THREE.MeshBasicMaterial({map:glowTex,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
+  glow.rotation.x=-Math.PI/2;glow.position.y=.03;glow.visible=false;g.add(glow);
+  const ash=new THREE.Group();ash.visible=false;g.add(ash);      // купка чорного попелу
+  const disc=new THREE.Mesh(new THREE.CircleGeometry(.48,18),ashMat);disc.rotation.x=-Math.PI/2;disc.position.y=.02;ash.add(disc);
+  const pile=new THREE.Mesh(new THREE.ConeGeometry(.3,.14,9),ashMat);pile.position.y=.09;ash.add(pile);
+  for(let i=0;i<6;i++){const m=new THREE.Mesh(new THREE.BoxGeometry(rand(.06,.12),.04,rand(.03,.05)),charMat);const a=rand(0,6.28),r=rand(.1,.45);m.position.set(Math.cos(a)*r,.05,Math.sin(a)*r);m.rotation.y=rand(0,3);ash.add(m)}
+  return {g,logs,flames,glow,ash,dirt,stones:stonesM,sticks:sticksM};
+}
+function setFireState(f,st){
+  f.state=st;f.logs.visible=st!=='ash';f.logs.scale.y=1;f.flames.visible=st==='burning';f.glow.visible=st==='burning';f.ash.visible=st==='ash';
+}
+function drawFireLabel(f,txt){
+  const c=f.cv.getContext('2d');c.clearRect(0,0,256,72);
+  c.fillStyle='rgba(14,20,18,.8)';c.fillRect(4,4,248,64);c.strokeStyle='rgba(255,190,110,.9)';c.lineWidth=2;c.strokeRect(4,4,248,64);
+  c.textAlign='center';c.fillStyle='#ffe2a8';c.font='bold 34px system-ui,sans-serif';c.fillText(txt,128,49);
+  f.tex.needsUpdate=true;f.lbl=txt;
+}
+function createFire(x,z,mm,oldCol){
+  const m=mm||makeCampfireMesh();if(!mm){m.g.position.set(x,0,z);scene.add(m.g)}
+  const col=oldCol||[x,z,.65];if(!oldCol)colliders.push(col);
+  const cv=document.createElement('canvas');cv.width=256;cv.height=72;
+  const tex=new THREE.CanvasTexture(cv);if(THREE.SRGBColorSpace)tex.colorSpace=THREE.SRGBColorSpace;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
+  sp.scale.set(1.3,.37,1);sp.position.set(x,1.8,z);sp.renderOrder=10;sp.visible=false;scene.add(sp);
+  const f={x,z,g:m.g,logs:m.logs,flames:m.flames,glow:m.glow,ash:m.ash,col,state:'unlit',t:0,fuel:FIRE_BURN,sprite:sp,cv,tex,lbl:'',emb:0};
+  fires.push(f);zoneCircles.push({x,z,r:ZONE_FIRE});rebuildZoneViz();
+  toast('Вогнище збудовано! Зона будівництва розширилась, відкрились рюкзак, козли й підлога. Вогнище не горить: вдар камінь об камінь поруч, є шанс висікти іскру');
+}
+function createFireSite(x,z){          // проєкт вогнища: прозорі камені й палки, ресурси носяться по одному, як для підлоги
+  const m=makeCampfireMesh();m.g.position.set(x,0,z);scene.add(m.g);m.dirt.visible=false;
+  for(const p of [...m.stones,...m.sticks]){
+    p.userData.real=p.material;p.material=siteGhostMat;p.castShadow=false;
+    const e=new THREE.LineSegments(new THREE.EdgesGeometry(p.geometry),siteLineMat);p.add(e);p.userData.edge=e;
+  }
+  const col=[x,z,.65];colliders.push(col);
+  const cv=document.createElement('canvas');cv.width=512;cv.height=140;
+  const tex=new THREE.CanvasTexture(cv);if(THREE.SRGBColorSpace)tex.colorSpace=THREE.SRGBColorSpace;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
+  sp.scale.set(1.9,.52,1);sp.position.set(x,1.5,z);sp.renderOrder=10;scene.add(sp);
+  const st={x,z,yaw:0,g:m.g,m,col,fire:true,title:'Вогнище',cols:[['stone','камені'],['stick','палички']],parts:{stone:m.stones,stick:m.sticks},have:{stone:0,stick:0},need:{stone:6,stick:5},done:false,sprite:sp,cv,tex};
+  fireSites.push(st);updateSiteLabel(st);
+  toast('Проєкт вогнища встановлено. Принось по одному великому каменю (з валунів, розбитих кувалдою) двома руками й по одній маленькій палці в руці, ДІЯ біля проєкту: потрібно 6 каменів і 5 маленьких паличок');
+}
+function finishFire(st){
+  fireSites.splice(fireSites.indexOf(st),1);st.m.dirt.visible=true;fireBuilt=true;
+  createFire(st.x,st.z,st.m,st.col);
+}
+function fireNear(maxd){let best=null,bd=maxd;for(const f of fires){const d=Math.hypot(f.x-pos.x,f.z-pos.z);if(d<bd){bd=d;best=f}}return best}
+function fireUnlitNear(){const f=fireNear(2.7);return f&&f.state==='unlit'?f:null}
+function ignite(f){f.t=Math.max(30,f.fuel);f.fuel=0;setFireState(f,'burning');toast('Іскра! Вогнище розгорілось')}
+function updateFires(dt){
+  const T=performance.now()/1000;
+  for(const f of fires){
+    const d=Math.hypot(f.x-pos.x,f.z-pos.z);
+    if(f.state==='burning'){
+      f.t-=dt;
+      if(f.t<=0){f.t=0;setFireState(f,'ash');burst(new THREE.Vector3(f.x,.4,f.z),'bark',6,1.2,chunkGeo);if(d<16)toast('Вогнище згасло, лишився попіл')}
+      else{
+        if(d<SIM_DIST){
+        f.logs.scale.y=.45+.55*Math.min(1,f.t/60);            // дрова поступово вигорають
+        const low=.6+.4*Math.min(1,f.t/30);                   // наприкінці полум'я меншає
+        f.flames.children.forEach((c,i)=>{c.scale.set(1+.1*Math.sin(T*13+i),(1+.22*Math.sin(T*(9+i*4)+i*2)+.08*Math.sin(T*23+i))*low,1+.1*Math.cos(T*11+i));c.rotation.y=T*(2+i)});
+        f.glow.material.opacity=.75+.25*Math.sin(T*17);
+        }
+        f.emb-=dt;if(f.emb<=0&&d<22){f.emb=rand(.1,.3);burst(new THREE.Vector3(f.x+rand(-.2,.2),.9,f.z+rand(-.2,.2)),'spark',1,.8)}
+      }
+    }
+    const show=d<6;
+    if(show){
+      const txt=f.state==='burning'?'🔥 '+Math.floor(f.t/60)+':'+String(Math.floor(f.t%60)).padStart(2,'0'):f.state==='unlit'?'не горить':'згасло';
+      if(f.lbl!==txt)drawFireLabel(f,txt);
+    }
+    f.sprite.visible=show;
+  }
+}
+function fireFuelKind(){               // що можна підкинути у вогнище просто зараз
+  if(placing)return null;
+  const f=fireNear(2.7);if(!f)return null;
+  if(f.state==='burning'&&f.t>=FIRE_MAX-5)return null;
+  if(carryLog&&!carryBody&&!throwT)return carryKind==='log'?'log':carryKind==='plank'?'plank':null;
+  if(!carryLog&&heldStick())return 'stick';
+  if(!carryLog&&heldTwig())return 'twig';
+  return null;
+}
+function fuelDeposit(){
+  const kind=fireFuelKind(),f=fireNear(2.7);if(!kind||!f)return;
+  if(kind==='stick'){
+    const spare=sticks.find(q=>q.type==='stick'&&q!==equipped&&q!==equippedL),w=spare||heldStick();      // спершу з рюкзака, як і для будівництва
+    if(equipped===w)equipped=null;if(equippedL===w)equippedL=null;
+    sticks.splice(sticks.indexOf(w),1);
+  }else if(kind==='twig'){twigs--;fixTwigHands()}
+  else{carryLog=false;thrown=true;throwT=0;carryMesh.visible=false;setState(state,true)}
+  const v=FUEL_V[kind];
+  if(f.state==='burning')f.t=Math.min(FIRE_MAX,f.t+v);
+  else if(f.state==='unlit')f.fuel=Math.min(FIRE_MAX,f.fuel+v);
+  else{f.fuel=Math.max(v,40);setFireState(f,'unlit')}            // дрова на попіл: знову треба висікти іскру
+  toast(f.state==='burning'?'Підкинув дров: горітиме ще довше':'Дрова складено. Щоб розпалити, висікти іскру');
+  refreshInv();
+}
+const plainStick=w=>!!w&&w.type==='stick';
+function wrapReady(){              // дві палки в руках або палка в руці й мотузка в рюкзаку: ДІЯ показує рецепти «замотати»
+  if(placing||carryLog)return false;
+  const a=plainStick(equipped),b=plainStick(equippedL);
+  return (a&&b&&equipped!==equippedL)||((a||b)&&rope>0);
+}
+function recipeRow(g,box,el,onPick){
+  const s=stock(),ok=Object.keys(g.cost).every(k=>s[k]>=g.cost[k])&&!(g.can&&g.can());
+  const b=el('button','st rc');b.type='button';b.disabled=!ok;
+  const need=Object.keys(g.cost).map(k=>NAMES[k]+' '+s[k]+'/'+g.cost[k]).join(', ');b.innerHTML=g.name+'<small>'+g.desc+(need?' · '+need:'')+'</small>';
+  b.onclick=onPick;box.appendChild(b);
+}
+function appendWrapRecipes(box){
+  if(!wrapReady())return;
+  const el=(tag,cls)=>{const e=document.createElement(tag);if(cls)e.className=cls;return e};
+  for(const g of GENERAL)if(g.wrap&&g.show())recipeRow(g,box,el,()=>{closeCraft();craftGeneral(g)});
+}
+function renderCraftTab(box,el){       // вкладка «Крафт» у вікні рюкзака
+  box.appendChild(el('h3','','Крафт'));
+  for(const g of GENERAL)if(g.show())recipeRow(g,box,el,()=>craftGeneral(g));
+  if(!fireBuilt){const lk=el('div','info');lk.appendChild(el('small','','Рюкзак, козли, підлога й стінові блоки відкриються, коли збудуєш вогнище.'));box.appendChild(lk)}
+  const hint=el('div','info');
+  hint.appendChild(el('small','','Інструменти (сокира, спис, кувалда, мотика): камінь в одній руці, палка в іншій, потім ДІЯ. Ніж: маленька палка в одній руці, камінь у другій. Маленькі палки: сокира в одній руці й велика палка в другій, або велика палка в обох руках (кнопка «В обидві руки» в рюкзаку), потім ДІЯ. Козли й інше з палок: дві палки або палка з мотузкою в руках, потім ДІЯ без входу в рюкзак.'));
+  box.appendChild(hint);
+  const acts=el('div','acts'),cb=el('button','st','Закрити');cb.type='button';cb.onclick=()=>{box.style.display='none'};acts.appendChild(cb);box.appendChild(acts);
+}
+function makeTrestleMesh(){
+  const g=new THREE.Group();
+  const bar=(ax,ay,az,bx,by,bz,r)=>{
+    const d=new THREE.Vector3(bx-ax,by-ay,bz-az),len=d.length();
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(r*.9,r,len,7),trWood);
+    m.position.set(ax,ay,az).addScaledVector(d,.5);m.quaternion.setFromUnitVectors(_tu,d.normalize());
+    m.castShadow=m.receiveShadow=true;g.add(m);
+  };
+  const ring=(x,y,z,sx)=>{const t=new THREE.Mesh(new THREE.TorusGeometry(.065,.016,5,10),trRope);t.position.set(x,y,z);t.rotation.x=Math.PI/2;t.scale.set(sx||1,1,1);t.castShadow=true;g.add(t)};
+  for(const x of [-.5,.5]){            // два хрестоподібні пари ніг, бревно лягає у їх верхнє «В»
+    bar(x-.035,0,-.5,x-.035,1.1,.417,.04);
+    bar(x+.035,0,.5,x+.035,1.1,-.417,.04);
+    ring(x,.6,0,1.5);
+  }
+  bar(-.58,.25,-.29,.58,.25,-.29,.03);   // низькі перекладини
+  bar(-.58,.25,.29,.58,.25,.29,.03);
+  bar(-.58,.6,0,.58,.6,0,.03);            // перекладина в місці хреста
+  bar(-.5,.25,.29,.5,.8,0,.03);           // діагональна розкоса
+  for(const x of [-.5,.5])for(const z of [-.29,.29])ring(x,.25,z,1);
+  return g;
+}
+function trestleFree(){            // вільні козли поряд, якщо у руках бревно
+  if(!carryLog||carryBody||carryKind!=='log')return null;
+  let best=null,bd=1.9;
+  for(const t of trestles){
+    if((t.log&&loot.includes(t.log))||(t.planks&&t.planks.some(p=>loot.includes(p))))continue;
+    const d=Math.hypot(t.x-pos.x,t.z-pos.z);if(d<bd){bd=d;best=t}
+  }
+  return best;
+}
+function putLog(tr){
+  carryLog=false;thrown=true;throwT=0;carryMesh.visible=false;
+  addLoot('log',false);
+  const it=loot[loot.length-1];it.once=true;
+  it.g.position.set(tr.x,TR_H-.15,tr.z);it.m.rotation.set(0,tr.yaw,Math.PI/2,'YXZ');   // вісь бревна вдовж козлів
+  if(it.g.children[1])it.g.children[1].visible=false;it.noGlow=true;                                  // світлий круг не має висіти в повітрі
+  tr.log=it;tr.hits=0;tr.planks=null;tr.mode=null;setState(state,true);
+  toast('Бревно лежить на козлах. З сокирою в руках — ДІЯ, щоб обрати, що тесати; без сокири — підняти');
+}
+/* ---- тесання бревна на козлах сокирою: з нього виходять 2–3 дошки, які лишаються на козлах і несуться по одній двома руками ---- */
+const HEW_HITS=4,PLANK_Y=.99;
+var hewMenuTr=null;                     // козли, для яких відкрите меню «Що тесати?»
+function openHewMenu(tr){hewMenuTr=tr;craftOpen=true;renderHewMenu();$('craft').style.display='block'}
+function renderHewMenu(){
+  const box=$('craft');box.innerHTML='';
+  const h=document.createElement('h3');h.textContent='Що тесати?';box.appendChild(h);
+  for(const [mode,name,desc] of [['plank','Дошки','З бревна 2–3 дошки'],['beam','Брус','З бревна 2 бруси для армопояса']]){
+    const b=document.createElement('button');b.type='button';b.className='st rc';
+    b.innerHTML=name+'<small>'+desc+' · '+HEW_HITS+' удари сокирою</small>';
+    b.onclick=()=>{const tr=hewMenuTr;closeCraft();if(tr&&tr.log){tr.mode=mode;const sd=axeSide();if(sd)swing(sd)}};
+    box.appendChild(b);
+  }
+  const cb=document.createElement('button');cb.type='button';cb.className='st';cb.textContent='Закрити';cb.onclick=closeCraft;box.appendChild(cb);
+}
+function hewTarget(){
+  for(const t of trestles){
+    if(!t.log||!loot.includes(t.log))continue;
+    if(Math.hypot(t.x-pos.x,t.z-pos.z)<2.2)return t;
+  }
+  return null;
+}
+function spawnPlanks(tr,n,type='plank'){
+  tr.planks=[];
+  const offs=type==='beam'?[-.1,.1]:n===3?[-.1,0,.1]:[-.06,.06],s=Math.sin(tr.yaw),c=Math.cos(tr.yaw);   // вісь z козлів у світі: (s,0,c)
+  for(const oz of offs){
+    addLoot(type,false);
+    const it=loot[loot.length-1];it.once=true;
+    if(type==='beam'){it.m.position.y=0;it.g.position.set(tr.x+s*oz,.86,tr.z+c*oz);it.m.rotation.set(0,tr.yaw,Math.PI/2,'YXZ');if(it.g.children[1])it.g.children[1].visible=false;it.noGlow=true;tr.planks.push(it);continue}
+    // дошка стоїть на ребрі у «В» козлів: центральна глибше, крайні вище й трішки відхилені вбік (козли не рівні)
+    const tilt=Math.abs(oz)<.01?rand(-.05,.05):Math.sign(oz)*rand(.12,.2);
+    const yb=.6+(Math.abs(oz)+.08)/.8336,cy=yb+.13*Math.cos(tilt);      // низ дошки упирається в ноги, висота ширини .26
+    const k=rand(-.04,.04);it.m.position.y=0;it.g.position.set(tr.x+s*oz+c*k,cy,tr.z+c*oz-s*k);
+    it.m.rotation.set(Math.PI/2+tilt,tr.yaw+rand(-.03,.03),Math.PI/2,'YXZ');
+    if(it.g.children[1])it.g.children[1].visible=false;it.noGlow=true;
+    tr.planks.push(it);
+  }
+}
+function hew(tr){
+  tr.hits=(tr.hits||0)+1;shake=.15;
+  const c=Math.cos(tr.yaw),s=Math.sin(tr.yaw),k=rand(-.4,.4),dx=pos.x-tr.x,dz=pos.z-tr.z,d=Math.hypot(dx,dz)||1,out={x:dx/d,z:dz/d};
+  const pt=new THREE.Vector3(tr.x+c*k,1.0,tr.z-s*k),last=tr.hits>=HEW_HITS;       // вісь x козлів у світі: (c,0,-s)
+  burst(pt,'wood',last?18:9,2.4,splinterGeo,out);burst(pt,'bark',last?8:4,1.6,chunkGeo,out);
+  if(!last)return toast(`Тешеш бревно: ще ${HEW_HITS-tr.hits}`);
+  const lg=tr.log;scene.remove(lg.g);loot.splice(loot.indexOf(lg),1);tr.log=null;tr.hits=0;
+  const bm=tr.mode==='beam',n=bm?2:irand(2,3);tr.mode=null;spawnPlanks(tr,n,bm?'beam':'plank');
+  toast(bm?`З бревна вийшло брусів: ${n}. Бери по одному двома руками`:`З бревна вийшло дошок: ${n}. Бери по одній двома руками`);
 }
 /* ---- мотика й грядки: оброблена земля, на якій росте посаджене ---- */
-const CROPS={yucca:{name:'юка',grow:60,min:3,max:5}};
-const plots=[],PLOT_MAX=16;
+const CROPS={yucca:{name:'юка',grow:60,min:3,max:5,s0:.2,s1:1,y:.1},sapling:{name:'саджанець',grow:150,s0:SAP_S0,s1:SAP_S1,y:.06}};
+const plots=[],PLOT_MAX=16,PLOT_LIFE=240;      // порожня оброблена земля за PLOT_LIFE с стає звичайною; з посадкою тримається, доки росте
 const soilMat=new THREE.MeshStandardMaterial({color:0x4a3322,roughness:1}),ridgeMat=new THREE.MeshStandardMaterial({color:0x5c422b,roughness:1});
 function tillPlot(){
   const x=pos.x+Math.sin(faceYaw)*1.6,z=pos.z+Math.cos(faceYaw)*1.6;
@@ -1889,22 +3208,34 @@ function tillPlot(){
   const g=new THREE.Group(),base=new THREE.Mesh(new THREE.BoxGeometry(1.1,.08,1.1),soilMat);base.position.y=.04;g.add(base);
   for(const dz of [-.3,0,.3]){const r=new THREE.Mesh(new THREE.BoxGeometry(1,.07,.13),ridgeMat);r.position.set(0,.1,dz);g.add(r)}
   g.traverse(o=>{o.receiveShadow=true});g.position.set(x,0,z);g.rotation.y=faceYaw;scene.add(g);
-  plots.push({x,z,g,crop:null,t:0,pm:null});
-  toast('Грядка готова. Підійди й посади юку (ДІЯ)');return true;
+  plots.push({x,z,g,crop:null,t:0,pm:null,life:PLOT_LIFE});
+  toast('Грядка готова. Посади юку чи саджанець (ДІЯ): без посадки земля за кілька хвилин стане звичайною');return true;
 }
+const plotWant=()=>sel&&sel.startsWith('sapling')&&saplings>0?'sapling':sel&&sel.startsWith('yucca')&&leaves>0?'yucca':leaves>0?'yucca':saplings>0?'sapling':null;      // що садити: вибране в рюкзаку, інакше юка, інакше саджанець
 function plotLabel(){
   const p=nearPlot;if(!p)return null;
+  if(p.crop==='sapling')return 'ЗІБРАТИ САДЖАНЕЦЬ';
   if(p.crop)return p.t>=CROPS[p.crop].grow?'ЗІБРАТИ ВРОЖАЙ':null;
-  return leaves>=1?'ПОСАДИТИ ЮКУ':null;
+  const w=plotWant();return w==='sapling'?'ПОСАДИТИ САДЖАНЕЦЬ':w==='yucca'?'ПОСАДИТИ ЮКУ':null;
 }
 function plotAction(){
   if(!plotLabel())return false;
   const p=nearPlot;
+  if(p.crop==='sapling'){                // саджанець викопуємо назад, як юку збираємо
+    if(room(saplings,SAPL_MAX)<1){toast('Для саджанців немає місця');return true}
+    saplings++;scene.remove(p.pm);p.pm=null;p.crop=null;p.t=0;p.life=PLOT_LIFE;toast('Саджанець викопано ('+saplings+')');refreshInv();return true;
+  }
   if(p.crop){
     const c=CROPS[p.crop],n=irand(c.min,c.max);
     if(!leaves&&cells()>=BAG_SIZE){toast('Немає місця в рюкзаку');return true}
-    leaves=Math.min(LEAF_MAX,leaves+n);scene.remove(p.pm);p.pm=null;p.crop=null;p.t=0;
+    leaves+=Math.max(0,Math.min(n,room(leaves,LEAF_MAX)));scene.remove(p.pm);p.pm=null;p.crop=null;p.t=0;p.life=PLOT_LIFE;
     toast('Зібрано: листя юки +'+n);refreshInv();return true;
+  }
+  if(plotWant()==='sapling'){
+    saplings--;p.crop='sapling';p.t=0;
+    p.pm=new THREE.Mesh(treeMesh.geometry,treeMesh.material);p.pm.rotation.y=rand(0,6.28);
+    p.pm.castShadow=true;p.pm.position.set(p.x,CROPS.sapling.y,p.z);p.pm.scale.setScalar(SAP_S0);scene.add(p.pm);
+    toast('Саджанець посаджено, за пару хвилин стане деревом');refreshInv();return true;
   }
   leaves--;p.crop='yucca';p.t=0;
   p.pm=new THREE.Mesh(makeYuccaGeo(),yuccaMat);p.pm.castShadow=true;p.pm.position.set(p.x,.1,p.z);p.pm.scale.setScalar(.2);scene.add(p.pm);
@@ -1912,8 +3243,19 @@ function plotAction(){
 }
 function updatePlots(dt){
   nearPlot=null;let nd=1.5;
-  for(const p of plots){
-    if(p.crop){p.t+=dt;p.pm.scale.setScalar(.2+.8*Math.min(1,p.t/CROPS[p.crop].grow))}
+  for(let i=plots.length-1;i>=0;i--){
+    const p=plots[i];
+    if(p.crop){
+      const c=CROPS[p.crop];p.t+=dt;p.pm.scale.setScalar(c.s0+(c.s1-c.s0)*Math.min(1,p.t/c.grow));
+      if(p.crop==='sapling'&&p.t>=c.grow&&!treeSpotBusy(p.x,p.z,.7)){      // саджанець виріс: на місці грядки дерево, земля знову звичайна
+        const s=rand(.26,.4),t=plantTree(p.x,p.z,s,c.s1/s);
+        if(t){scene.remove(p.pm);scene.remove(p.g);plots.splice(i,1);toast('Саджанець виріс у дерево');continue}
+      }
+    }else{
+      p.life-=dt;
+      if(p.life<=0){scene.remove(p.g);plots.splice(i,1);continue}      // порожня земля вляглась
+      p.g.scale.y=p.life<20?Math.max(.05,p.life/20):1;                  // останні 20 с грядка поступово розрівнюється
+    }
     const d=Math.hypot(p.x-pos.x,p.z-pos.z);if(d<nd){nd=d;nearPlot=p}
   }
 }
@@ -1927,6 +3269,7 @@ setTimeout(async()=>{
     loadModel();
     initBoulders();
     initItems();
+    if(START_TOOLS)giveStartTools();
     $('bootmsg').textContent='Завантаження павуків і вежі…';
     spiderTpl=await loadSpiderTpl();
     buildTower();
@@ -1938,18 +3281,45 @@ setTimeout(async()=>{
     }catch(e){console.error('вовк не завантажився',e);toast('Вовка не вдалося завантажити: '+(e&&e.message||e))}
     markButtons();
     $('boot').remove();
+    if(TEST_CAMP)try{buildTestCamp()}catch(e){console.error('test camp',e)}
     frame();
   }catch(e){console.error(e);$('spin').hidden=true;$('bootmsg').textContent='Не вдалося завантажити: '+(e&&e.message||e)}
 },40);
 
+
+/* ---- тестовий табір: вогнище, козли, стопка бревен і стопка дощок (вимикається TEST_CAMP на початку скрипта) ---- */
+function buildTestCamp(){
+  const m=makeCampfireMesh();m.g.position.set(0,0,0);scene.add(m.g);m.dirt.visible=true;fireBuilt=true;createFire(0,0,m);
+  for(const [x,z,yaw] of [[3.2,-1.2,0],[3.2,1.2,0]]){         // два козлів поруч із вогнищем
+    const g=makeTrestleMesh();g.position.set(x,0,z);g.rotation.y=yaw;scene.add(g);
+    const col=[x,z,.65];colliders.push(col);trestles.push({x,z,yaw,g,col,log:null});
+  }
+  const stack=(type,cx,cz,yaw,rows,dy,gap)=>{               // rows: скільки штук у кожному шарі знизу вгору
+    const s=Math.sin(yaw),c=Math.cos(yaw);let n=0;
+    rows.forEach((cnt,r)=>{for(let k=0;k<cnt;k++){
+      const off=(k-(cnt-1)/2)*gap;addLoot(type,false);const it=loot[loot.length-1];it.once=true;
+      it.g.position.set(cx+s*off,r*dy,cz+c*off);it.m.rotation.set(0,yaw,Math.PI/2,'YXZ');n++;
+    }});return n;
+  };
+  const logs=[];for(let left=TEST_LOGS,w=3;left>0;w=Math.max(1,w-1)){logs.push(Math.min(w,left));left-=logs[logs.length-1]}
+  stack('log',-3.2,1.8,Math.PI/2,logs,.27,.31);
+  const planks=[];for(let left=TEST_PLANKS;left>0;left-=3)planks.push(Math.min(3,left));
+  for(const [px,pz] of [[-3.2,-1.8],[-4.4,-1.8],[-5.6,-1.8],[-3.2,-3.3],[-4.4,-3.3],[-5.6,-3.3]])   // 6 стопок дощок (було 1)
+    stack('plank',px,pz,Math.PI/2,planks,.062,.27);
+  for(const [px,pz] of [[-3.2,3.6],[-4.4,3.6]])stack('beam',px,pz,Math.PI/2,[3,3],.14,.17);      // 2 стопки брусів для тесту армопояса
+  if(TEST_BAG32){BAG_SIZE=32;if(bagMesh)bagMesh.scale.setScalar(150);refreshInv()}                  // тестовий повний інвентар
+  toast('Тестовий табір: вогнище, 2 козли, бревна, 6 стопок дощок і рюкзак на 32 (вимкнути: TEST_CAMP на початку скрипта або ?nocamp)');
+}
+
 /* для перевірки в headless-браузері */
-window.__dbg={
-  give:o=>{stones+=o.stones||0;leaves+=o.leaves||0;rope+=o.rope||0;hides+=o.hides||0;shards+=o.shards||0;meat+=o.meat||0;refreshInv()},
+window.__dbg={ringDbg:{rings,floors,walls,slabs,snapRing,snapSlab,ringSupport,snapWall,contourInfo,floorGroups,WALL_TOP:()=>WALL_TOP,SLAB_Y:()=>SLAB_Y},
+  give:o=>{twigs+=o.twigs||0;stones+=o.stones||0;leaves+=o.leaves||0;rope+=o.rope||0;hides+=o.hides||0;shards+=o.shards||0;meat+=o.meat||0;silk+=o.silk||0;chitin+=o.chitin||0;fangs+=o.fangs||0;refreshInv()},
   hands:(r,l)=>{equipped=r;equippedL=l;refreshInv()},
   newStick:d=>{const s=makeStick();if(d)s.dmg=d;s.geo=makeStickGeo();sticks.push(s);refreshInv();return s},
   act:()=>doAction(),tillAt:(x,z,f)=>{pos.set(x,0,z);faceYaw=f;return tillPlot()},
-  get:()=>({stones,leaves,rope,hides,bstones,shards,meat,BAG_SIZE,cells:cells(),sticks:sticks.map(s=>s.type+':'+s.dur),boulders:boulders.length,plots:plots.length,craftOpen,state,eq:[equipped&&equipped.type,equippedL&&equippedL.type]}),
+  get:()=>({twigs,stones,leaves,rope,hides,bstones,shards,meat,silk,chitin,fangs,BAG_SIZE,cells:cells(),sticks:sticks.map(s=>s.type+':'+s.dur),boulders:boulders.length,plots:plots.length,craftOpen,state,eq:[equipped&&equipped.type,equippedL&&equippedL.type]}),
   mk:(id,side)=>{const r=RECIPES.find(x=>x.id===id),st=makeStick();st.geo=makeStickGeo();const tl=r.make(st);tl.id=st.id;tl.dur=tl.max;sticks.push(tl);if(side==='L')equippedL=tl;else equipped=tl;refreshInv();return tl},
+  tw:{TWIG,equip2,equip,craftCtx,startCraft,RECIPES,recipeStatus,applyCraft,setTwigs:n=>{twigs=n;refreshInv()},setWork:w=>{work=w},setRecipe:r=>{craftRecipe=r},sticks,cells,get twigs(){return twigs},startWork,createFire,createFireSite,siteDeliverKind,siteDeposit,fireFuelKind,fuelDeposit,fireSites,fires,loot,addLoot,pickUp:()=>{near&&pickUp()},setNear:it=>{near=it},renderBag},
   boulders,plots,strikeWith:(side)=>{atkSide=side;strike()},smash,plotAction,nearBoulder,loot,setNearPlot:p=>{nearPlot=p},updatePlots,pos
 };
 window.__game={
@@ -1965,6 +3335,5 @@ window.__game={
   info:()=>({fps,state,php,kills,pos:[pos.x,pos.z].map(v=>+v.toFixed(1)),spiders:spiders.map(s=>({st:s.state,cur:s.cur,hp:s.hp,at:[s.root.position.x,s.root.position.z].map(v=>+v.toFixed(1))}))})
 };
 </script>
-
 
 </body></html>
