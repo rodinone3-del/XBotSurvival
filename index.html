@@ -1,10 +1,29 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
-
-<title>Тест персонажа X Bot</title>
-<meta name="claude:search" content="Інтерактивний 3D-прототип виживання від третьої особи в браузері: персонаж X Bot у лісі з дозорною вежею б'ється з гігантськими павуками, збирає ресурси, крафтить інструменти, будує вогнище, підлогу, стіни, армопояс і перекриття. Керування WASD або віртуальним джойстиком, камера свайпом. Схожа на пісочницю 3D survival з крафтом.">
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>XBotSurvival</title>
+<meta name="description" content="XBotSurvival: виживання від першої особи. Збирай ресурси, будуй вогнище й дім, обробляй землю, відбивайся від павуків і вовків.">
+<meta name="theme-color" content="#0d1412">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="XBotSurvival">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="application-name" content="XBotSurvival">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="icons/favicon-16.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta property="og:title" content="XBotSurvival">
+<meta property="og:description" content="Виживання з X Bot: ліс, вогнище, будівництво, павуки й вовки.">
+<meta property="og:image" content="icons/icon-512.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Oswald:wght@500;600&display=swap" rel="stylesheet">
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <style>
 /* Layout: повноекранна сцена, HUD-панелі зліва вгорі, джойстик і кнопки знизу. Єдиний темний вигляд. */
 :root{
@@ -99,13 +118,21 @@ button{font:inherit;color:inherit}
 #craft>.st:last-child{width:100%}
 #hit.off{background:#8f2e2add!important;border-color:#ff9d8f!important;opacity:.6}
 #hit.go{background:#2f8f4add!important;border-color:#a6f0b6!important}
-</style>
 
+#stats:empty{display:none}
+html,body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#mn{pointer-events:auto;position:absolute;right:calc(12px + env(safe-area-inset-right,0px));top:calc(12px + env(safe-area-inset-top,0px));width:44px;height:44px;border-radius:12px;border:1px solid #ffffff33;background:#0e1412cc;color:#fff;font:600 22px/1 system-ui,sans-serif;z-index:4;touch-action:manipulation}
+#menu{pointer-events:auto;display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(320px,calc(100% - 24px));padding:14px;z-index:5}
+#menu h3{margin:0 0 10px;font:600 15px var(--f-head);letter-spacing:.1em;text-transform:uppercase}
+#menu .st{display:block;width:100%;margin-top:8px;padding:10px;text-align:center}
+#menu .note{margin:10px 0 0;font-size:12px;color:var(--dim);line-height:1.4}
+</style>
 </head>
+<body>
 <canvas id="gl"></canvas>
 <div id="hud">
   <div id="tl">
-    <div id="brand" class="panel"><div class="hp" title="Здоров'я"><i id="hpfill"></i></div><p id="stats">—</p></div>
+    <div id="brand" class="panel"><div class="hp" title="Здоров'я"><i id="hpfill"></i></div><p id="stats"></p></div>
     <details id="anims" class="panel">
       <summary>Анімації</summary>
       <div class="grid" id="states"></div>
@@ -122,6 +149,16 @@ button{font:inherit;color:inherit}
   <button id="vw" type="button">👁 3-тя особа</button>
   <div id="inv" class="panel"></div>
   <div id="craft" class="panel"></div>
+  <button id="mn" type="button" aria-label="Меню">☰</button>
+  <div id="menu" class="panel">
+    <h3>XBotSurvival</h3>
+    <button class="st" id="m-save" type="button">💾 Зберегти зараз</button>
+    <button class="st" id="m-fs" type="button">⛶ На весь екран</button>
+    <p class="note" id="m-ios"></p>
+    <button class="st" id="m-new" type="button">🗑 Нова гра</button>
+    <button class="st" id="m-close" type="button">Закрити</button>
+    <p class="note">Прогрес зберігається автоматично в цьому браузері.</p>
+  </div>
   <div id="toast" class="panel"></div>
   <div id="hint" class="panel">WASD — рух · Shift — ходьба · Пробіл — стрибок · F — права рука · G — ліва · E — дія · I — рюкзак · V — вид від 1-ї особи · тягни мишею — камера · колесо — зум</div>
   <div id="stick"><div id="knob"></div></div>
@@ -129,15 +166,12 @@ button{font:inherit;color:inherit}
   <button id="hit" class="act" type="button">ДІЯ</button>
 </div>
 <div id="hurt"></div><div id="xh"></div>
-<div id="boot"><h2>X Bot</h2><div id="spin"></div><p id="bootmsg">Завантаження моделі…</p></div>
+<div id="boot"><h2>XBotSurvival</h2><div id="spin"></div><p id="bootmsg">Завантаження моделі…</p></div>
 
 <script type="importmap">{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
-/* ===== ТЕСТОВИЙ ТАБІР: щоб вимкнути, постав false або відкрий сторінку з ?nocamp ===== */
-const TEST_CAMP=false?false:!/[?&#]nocamp/.test(location.search+location.hash);
-const TEST_LOGS=6,TEST_PLANKS=12;      // скільки бревен і дощок у стопці
-const TEST_BAG32=true;                 // ТЕСТ: на старті одразу рюкзак на 32 клітинки (приберемо, коли TEST_CAMP вимкнемо)
+const DEBUG=/[?&#]debug/.test(location.search+location.hash);      // ?debug — показує fps у кутку
 import {FBXLoader} from 'three/addons/loaders/FBXLoader.js';
 import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -631,7 +665,8 @@ addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updat
 
 /* ---------- UI ---------- */
 let toastT;
-function toast(s){const t=$('toast');t.textContent=s;t.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>t.style.opacity=0,2600)}
+let muted=false;
+function toast(s){if(muted)return;const t=$('toast');t.textContent=s;t.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>t.style.opacity=0,2600)}
 const sbox=$('states');
 STATES.forEach(s=>{
   const b=document.createElement('button');b.type='button';b.className='st';b.dataset.s=s;b.textContent=LABEL[s];
@@ -1241,7 +1276,7 @@ function frame(){
     dprT+=.5;                          // автоматично знижуємо роздільність при просіданні fps, повільно повертаємо назад
     if(dprT>=2&&fps<30&&dprCur>1){dprCur=Math.max(1,dprCur-.25);dprT=0;renderer.setPixelRatio(dprCur);renderer.setSize(innerWidth,innerHeight,false)}
     else if(dprT>=10&&fps>=58&&dprCur<DPR_MAX){dprCur=Math.min(DPR_MAX,dprCur+.25);dprT=0;renderer.setPixelRatio(dprCur);renderer.setSize(innerWidth,innerHeight,false)}
-    $('stats').textContent=`${fps} fps · dc ${renderer.info.render.calls} · ${state}${clips[state]?' (Mixamo)':''} · убито: ${kills}`}
+    if(DEBUG)$('stats').textContent=`${fps} fps · dc ${renderer.info.render.calls} · ${state}${clips[state]?' (Mixamo)':''} · убито: ${kills}`}
 }
 
 const loot=[],shots=[],falling=[];
@@ -1272,7 +1307,7 @@ function chop(t){
   cullTrees();
   const stump=new THREE.Mesh(new THREE.CylinderGeometry(t.col[2]*.55,t.col[2]*.7,.35,9),logMats);
   stump.position.set(t.x,.17,t.z);stump.castShadow=true;scene.add(stump);
-  stumps.push({x:t.x,z:t.z,mesh:stump,t:0,wait:rand(STUMP_WAIT[0],STUMP_WAIT[1]),sap:null,sapT:0});      // з пенька згодом проросте саджанець
+  stumps.push({x:t.x,z:t.z,r:t.col[2],mesh:stump,t:0,wait:rand(STUMP_WAIT[0],STUMP_WAIT[1]),sap:null,sapT:0});      // з пенька згодом проросте саджанець
   if(t.lit)for(const it of t.lit)it.owner=null;{const gi=growing.indexOf(t);if(gi>=0)growing.splice(gi,1)}
   /* копія дерева падає від гравця */
   const dir=Math.atan2(t.x-pos.x,t.z-pos.z),g=new THREE.Group(),m=new THREE.Mesh(treeMesh.geometry,treeMesh.material);
@@ -2252,7 +2287,7 @@ const RECIPES=[
     make:st=>({type:'hammer',name:'Кам’яна кувалда',dmg:st.dmg+50,reach:+Math.max(2.8,st.reach-.8).toFixed(1),max:24,geo:makeHammerGeo(st.geo),mats:[stickMat,stoneMat,yuccaMat]})}
 ];
 /* стартовий набір: по одному кожного інструмента (вимкнути: START_TOOLS=false) */
-const START_TOOLS=true;
+const START_TOOLS=false;
 function giveStartTools(){
   for(const id of ['sharp','axe','spear','knife','hoe','hammer']){
     const r=RECIPES.find(x=>x.id===id),st=makeStick();
@@ -3200,14 +3235,17 @@ function hew(tr){
 const CROPS={yucca:{name:'юка',grow:60,min:3,max:5,s0:.2,s1:1,y:.1},sapling:{name:'саджанець',grow:150,s0:SAP_S0,s1:SAP_S1,y:.06}};
 const plots=[],PLOT_MAX=16,PLOT_LIFE=240;      // порожня оброблена земля за PLOT_LIFE с стає звичайною; з посадкою тримається, доки росте
 const soilMat=new THREE.MeshStandardMaterial({color:0x4a3322,roughness:1}),ridgeMat=new THREE.MeshStandardMaterial({color:0x5c422b,roughness:1});
+function buildPlotMesh(x,z,yaw){
+  const g=new THREE.Group(),base=new THREE.Mesh(new THREE.BoxGeometry(1.1,.08,1.1),soilMat);base.position.y=.04;g.add(base);
+  for(const dz of [-.3,0,.3]){const r=new THREE.Mesh(new THREE.BoxGeometry(1,.07,.13),ridgeMat);r.position.set(0,.1,dz);g.add(r)}
+  g.traverse(o=>{o.receiveShadow=true});g.position.set(x,0,z);g.rotation.y=yaw;scene.add(g);return g;
+}
 function tillPlot(){
   const x=pos.x+Math.sin(faceYaw)*1.6,z=pos.z+Math.cos(faceYaw)*1.6;
   if(Math.hypot(x-TOWER.x,z-TOWER.z)<9||colliders.some(c=>Math.hypot(x-c[0],z-c[1])<c[2]+.8)){toast('Тут не покопаєш');return false}
   if(plots.some(p=>Math.hypot(p.x-x,p.z-z)<1.15)){toast('Земля тут уже оброблена');return false}
   if(plots.length>=PLOT_MAX){toast('Забагато грядок');return false}
-  const g=new THREE.Group(),base=new THREE.Mesh(new THREE.BoxGeometry(1.1,.08,1.1),soilMat);base.position.y=.04;g.add(base);
-  for(const dz of [-.3,0,.3]){const r=new THREE.Mesh(new THREE.BoxGeometry(1,.07,.13),ridgeMat);r.position.set(0,.1,dz);g.add(r)}
-  g.traverse(o=>{o.receiveShadow=true});g.position.set(x,0,z);g.rotation.y=faceYaw;scene.add(g);
+  const g=buildPlotMesh(x,z,faceYaw);
   plots.push({x,z,g,crop:null,t:0,pm:null,life:PLOT_LIFE});
   toast('Грядка готова. Посади юку чи саджанець (ДІЯ): без посадки земля за кілька хвилин стане звичайною');return true;
 }
@@ -3279,61 +3317,221 @@ setTimeout(async()=>{
       wolfTpl=loadWolfTpl();
       for(const [x,z] of WOLF_SPAWNS)spiders.push(makeWolf(x,z));
     }catch(e){console.error('вовк не завантажився',e);toast('Вовка не вдалося завантажити: '+(e&&e.message||e))}
+    let resumed=false;try{resumed=loadGame()}catch(e){console.error(e);saveBlocked=true}
     markButtons();
     $('boot').remove();
-    if(TEST_CAMP)try{buildTestCamp()}catch(e){console.error('test camp',e)}
+    if(resumed)toast('Прогрес завантажено');
+    startAutosave();
     frame();
   }catch(e){console.error(e);$('spin').hidden=true;$('bootmsg').textContent='Не вдалося завантажити: '+(e&&e.message||e)}
 },40);
 
 
-/* ---- тестовий табір: вогнище, козли, стопка бревен і стопка дощок (вимикається TEST_CAMP на початку скрипта) ---- */
-function buildTestCamp(){
-  const m=makeCampfireMesh();m.g.position.set(0,0,0);scene.add(m.g);m.dirt.visible=true;fireBuilt=true;createFire(0,0,m);
-  for(const [x,z,yaw] of [[3.2,-1.2,0],[3.2,1.2,0]]){         // два козлів поруч із вогнищем
-    const g=makeTrestleMesh();g.position.set(x,0,z);g.rotation.y=yaw;scene.add(g);
-    const col=[x,z,.65];colliders.push(col);trestles.push({x,z,yaw,g,col,log:null});
-  }
-  const stack=(type,cx,cz,yaw,rows,dy,gap)=>{               // rows: скільки штук у кожному шарі знизу вгору
-    const s=Math.sin(yaw),c=Math.cos(yaw);let n=0;
-    rows.forEach((cnt,r)=>{for(let k=0;k<cnt;k++){
-      const off=(k-(cnt-1)/2)*gap;addLoot(type,false);const it=loot[loot.length-1];it.once=true;
-      it.g.position.set(cx+s*off,r*dy,cz+c*off);it.m.rotation.set(0,yaw,Math.PI/2,'YXZ');n++;
-    }});return n;
-  };
-  const logs=[];for(let left=TEST_LOGS,w=3;left>0;w=Math.max(1,w-1)){logs.push(Math.min(w,left));left-=logs[logs.length-1]}
-  stack('log',-3.2,1.8,Math.PI/2,logs,.27,.31);
-  const planks=[];for(let left=TEST_PLANKS;left>0;left-=3)planks.push(Math.min(3,left));
-  for(const [px,pz] of [[-3.2,-1.8],[-4.4,-1.8],[-5.6,-1.8],[-3.2,-3.3],[-4.4,-3.3],[-5.6,-3.3]])   // 6 стопок дощок (було 1)
-    stack('plank',px,pz,Math.PI/2,planks,.062,.27);
-  for(const [px,pz] of [[-3.2,3.6],[-4.4,3.6]])stack('beam',px,pz,Math.PI/2,[3,3],.14,.17);      // 2 стопки брусів для тесту армопояса
-  if(TEST_BAG32){BAG_SIZE=32;if(bagMesh)bagMesh.scale.setScalar(150);refreshInv()}                  // тестовий повний інвентар
-  toast('Тестовий табір: вогнище, 2 козли, бревна, 6 стопок дощок і рюкзак на 32 (вимкнути: TEST_CAMP на початку скрипта або ?nocamp)');
+/* ===================== збереження прогресу (localStorage) ===================== */
+const SAVE_KEY='xbotsurvival.save.v1',SAVE_EVERY=20;      // автозбереження кожні 20 с, а також при згортанні й закритті сторінки
+let saveBlocked=false,loadingSave=false;
+const r4=v=>Math.round(v*1e4)/1e4;
+const TOOL_RECIPE={sstick:'sharp',axe:'axe',spear:'spear',knife:'knife',hoe:'hoe',hammer:'hammer'};
+const serTool=t=>({type:t.type,id:t.id,name:t.name,dmg:t.dmg,reach:t.reach,max:t.max,dur:t.dur});
+const handRef=h=>!h?null:h.type==='stone'?{k:'stone'}:h.type==='twig'?{k:'twig'}:{k:'tool',i:sticks.indexOf(h)};
+function serLoot(it){
+  const g=it.g,m=it.m;
+  return {type:it.type,x:r4(g.position.x),y:r4(g.position.y),z:r4(g.position.z),gy:r4(g.rotation.y),my:r4(m.position.y),
+    rx:r4(m.rotation.x),ry:r4(m.rotation.y),rz:r4(m.rotation.z),ro:m.rotation.order,bv:it.bv,w:it.wait>0?Math.round(it.wait):0,
+    hp:it.hp,once:!!it.once,ng:!!it.noGlow,lift:it.lift||0};
 }
+function snapshot(){
+  const held=new Set();
+  for(const t of trestles){if(t.log)held.add(t.log);for(const p of t.planks||[])held.add(p)}
+  const d={v:1,time:Date.now(),fireBuilt};
+  d.p={x:r4(pos.x),z:r4(pos.z),face:r4(faceYaw),yaw:r4(yaw),pitch:r4(pitch),cam:r4(camDist),hp:Math.max(1,Math.round(php)),kills,bag:BAG_SIZE};
+  d.inv={twigs,stones,leaves,saplings,rope,hides,bstones,shards,meat,silk,chitin,fangs};
+  d.tools=sticks.map(serTool);d.hands=[handRef(equipped),handRef(equippedL)];
+  const sv=(o,extra)=>Object.assign({x:r4(o.x),z:r4(o.z),have:Object.assign({},o.have),done:!!o.done},extra);
+  d.floors=floors.map(f=>sv(f,{yaw:r4(f.yaw)}));
+  d.walls=walls.map(w=>sv(w,{yaw:r4(w.yaw),y:r4(w.y),base:r4(w.base),len:r4(w.len),kind:w.kind}));
+  d.rings=rings.map(r=>sv(r,{yaw:r4(r.yaw),y:r4(r.y),tiles:r.tiles.map(t=>[r4(t.x),r4(t.z)])}));
+  d.slabs=slabs.map(s=>sv(s,{y:r4(s.y),yaw:r4(s.yaw)}));
+  d.fireSites=fireSites.map(f=>sv(f));
+  d.fires=fires.map(f=>({x:r4(f.x),z:r4(f.z),state:f.state,t:r4(f.t),fuel:r4(f.fuel)}));
+  d.trestles=trestles.map(t=>{const pl=(t.planks||[]).filter(p=>loot.includes(p));
+    return {x:r4(t.x),z:r4(t.z),yaw:r4(t.yaw),log:!!(t.log&&loot.includes(t.log)),hits:t.hits||0,mode:t.mode||null,pl:pl.length?{type:pl[0].type,n:pl.length}:null}});
+  d.plots=plots.map(p=>({x:r4(p.x),z:r4(p.z),yaw:r4(p.g.rotation.y),crop:p.crop,t:r4(p.t),life:r4(p.life)}));
+  d.boulders=boulders.map(b=>({x:r4(b.x),z:r4(b.z),hp:b.hp}));
+  d.trees=forest.map(t=>({x:r4(t.x),z:r4(t.z),s:r4(t.s),ry:r4(t.ry||0),k:r4(t.k),hp:t.hp,ls:t.litS,lt:t.litT}));
+  d.stumps=stumps.map(st=>({x:r4(st.x),z:r4(st.z),r:r4(st.r||.5),t:r4(st.t),wait:r4(st.wait),sap:!!st.sap,sapT:r4(st.sapT||0)}));
+  d.loot=loot.filter(it=>!it.owner&&!it.stump&&!held.has(it)).map(serLoot);
+  if(carryLog&&!carryBody&&carryKind)d.loot.push({type:carryKind,x:r4(pos.x+Math.sin(faceYaw)*1.2),y:0,z:r4(pos.z+Math.cos(faceYaw)*1.2),bv:carryVar,w:0,once:true});      // що несли в руках, лягає на землю перед гравцем
+  return d;
+}
+function saveGame(manual){
+  if(saveBlocked||loadingSave||!model||state==='death'||document.getElementById('boot'))return false;
+  try{localStorage.setItem(SAVE_KEY,JSON.stringify(snapshot()));if(manual)toast('Прогрес збережено');return true}
+  catch(e){console.warn('Не вдалося зберегти',e);if(manual)toast('Не вдалося зберегти: сховище браузера недоступне');return false}
+}
+function applyProgress(st,have,done){      // те саме, що кладе ресурси на майданчик, але без повідомлень
+  for(const k of Object.keys(st.need)){
+    const n=done?st.need[k]:Math.min((have&&have[k])||0,st.need[k]);
+    for(let i=0;i<n;i++){
+      const part=st.parts[k]&&st.parts[k][i];if(!part)continue;
+      if(k==='stone'){part.geometry=rockVars[i%rockVars.length];placeFireStone(part,part.userData.a)}
+      part.material=part.userData.real;part.castShadow=true;if(part.userData.edge)part.userData.edge.visible=false;
+      for(const nl of part.userData.nails||[])nl.visible=true;
+      st.have[k]++;
+    }
+  }
+  if(Object.keys(st.need).every(k=>st.have[k]>=st.need[k])){
+    st.done=true;scene.remove(st.sprite);
+    if(st.fire)finishFire(st);else{if(st.onDone)st.onDone();else if(!st.kind)bakeSite(st,false)}
+  }else updateSiteLabel(st);
+}
+function restoreLoot(o){
+  addLoot(o.type,false,o.bv);const it=loot[loot.length-1];
+  it.g.position.set(o.x,o.y,o.z);if(o.gy!==undefined)it.g.rotation.y=o.gy;
+  if(o.my!==undefined)it.m.position.y=o.my;
+  if(o.rx!==undefined)it.m.rotation.set(o.rx,o.ry,o.rz,o.ro||'XYZ');
+  it.once=!!o.once;if(o.hp!==undefined)it.hp=o.hp;it.lift=o.lift||0;
+  if(o.ng){it.noGlow=true;if(it.g.children[1])it.g.children[1].visible=false}
+  if(o.w>0){it.wait=o.w;it.g.visible=false}      // предмет чекає на повторну появу
+  return it;
+}
+function restoreWorld(d){
+  const P=d.p,I=d.inv||{};
+  /* 1. прибираємо те, що гра створила на старті */
+  for(const it of loot.slice())scene.remove(it.g);loot.length=0;near=null;
+  for(const b of boulders.slice()){scene.remove(b.m);b.m.geometry.dispose();const i=colliders.indexOf(b.col);if(i>=0)colliders.splice(i,1)}boulders.length=0;
+  for(const t of forest){const i=colliders.indexOf(t.col);if(i>=0)colliders.splice(i,1)}forest.length=0;growing.length=0;
+  for(const st of stumps)scene.remove(st.mesh);stumps.length=0;
+  /* 2. ліс, пеньки, валуни */
+  for(const o of d.trees||[]){
+    colliders.push([o.x,o.z,1.5*o.s*o.k]);
+    const t={i:forest.length,x:o.x,z:o.z,s:o.s,ry:o.ry,k:o.k,col:colliders[colliders.length-1],hp:o.hp,m:new THREE.Matrix4(),litS:o.ls,litT:o.lt,lit:null};
+    setTreeM(t);forest.push(t);if(t.k<1)growing.push(t);
+  }
+  cullTrees();
+  for(const o of d.stumps||[]){
+    const m=new THREE.Mesh(new THREE.CylinderGeometry(o.r*.55,o.r*.7,.35,9),logMats);m.position.set(o.x,.17,o.z);m.castShadow=true;scene.add(m);
+    const st={x:o.x,z:o.z,r:o.r,mesh:m,t:o.t,wait:o.wait,sap:null,sapT:0};stumps.push(st);
+    if(o.sap){spawnSapling(st);st.sapT=o.sapT}
+  }
+  for(const o of d.boulders||[]){makeBoulder(o.x,o.z);boulders[boulders.length-1].hp=o.hp}
+  /* 3. предмети на землі */
+  for(const o of d.loot||[])restoreLoot(o);
+  /* 4. будівлі: підлога → стіни першого поверху → армопояс → перекриття → стіни другого поверху */
+  for(const o of d.floors||[]){createSite(o.x,o.z,o.yaw);applyProgress(floors[floors.length-1],o.have,o.done)}
+  const restoreWall=o=>{
+    const sl=wallSlots().find(s=>Math.hypot(s.x-o.x,s.z-o.z)<.06&&Math.abs(s.base-o.base)<.02)||{};
+    createWallSite({x:o.x,z:o.z,yaw:o.yaw,y:o.y,base:o.base,len:o.len,cx:sl.cx,cz:sl.cz},o.kind);
+    applyProgress(walls[walls.length-1],o.have,o.done);
+  };
+  const ground=w=>Math.abs(w.base-FLOOR_TOP)<.02;
+  for(const o of (d.walls||[]).filter(ground))restoreWall(o);
+  for(const o of d.rings||[]){
+    const tiles=o.tiles.map(([x,z])=>floors.find(f=>Math.hypot(f.x-x,f.z-z)<.06)).filter(Boolean);if(!tiles.length)continue;
+    createRingSite({x:tiles[0].x,z:tiles[0].z,yaw:tiles[0].yaw,y:o.y,tiles});applyProgress(rings[rings.length-1],o.have,o.done);
+  }
+  for(const o of d.slabs||[]){createSlabSite({x:o.x,y:o.y,z:o.z,yaw:o.yaw});applyProgress(slabs[slabs.length-1],o.have,o.done)}
+  for(const o of (d.walls||[]).filter(w=>!ground(w)))restoreWall(o);
+  /* 5. вогнища, майданчики вогнищ, козли */
+  for(const o of d.fireSites||[]){createFireSite(o.x,o.z);applyProgress(fireSites[fireSites.length-1],o.have,false)}
+  for(const o of d.fires||[]){
+    const m=makeCampfireMesh();m.g.position.set(o.x,0,o.z);scene.add(m.g);m.dirt.visible=true;fireBuilt=true;createFire(o.x,o.z,m);
+    const f=fires[fires.length-1];f.fuel=o.fuel;f.t=o.t;setFireState(f,o.state);
+  }
+  fireBuilt=fireBuilt||!!d.fireBuilt;
+  for(const o of d.trestles||[]){
+    const g=makeTrestleMesh();g.position.set(o.x,0,o.z);g.rotation.y=o.yaw;scene.add(g);
+    const col=[o.x,o.z,.65];colliders.push(col);const tr={x:o.x,z:o.z,yaw:o.yaw,g,col,log:null};trestles.push(tr);
+    if(o.log){
+      const it=restoreLoot({type:'log',x:o.x,y:TR_H-.15,z:o.z,once:true,ng:true,w:0});
+      it.m.rotation.set(0,o.yaw,Math.PI/2,'YXZ');tr.log=it;tr.hits=o.hits;tr.planks=null;tr.mode=o.mode;
+    }else if(o.pl){
+      spawnPlanks(tr,o.pl.n,o.pl.type);
+      while(tr.planks.length>o.pl.n){const it=tr.planks.pop();scene.remove(it.g);loot.splice(loot.indexOf(it),1)}
+    }
+  }
+  /* 6. грядки */
+  for(const o of d.plots||[]){
+    const g=buildPlotMesh(o.x,o.z,o.yaw),p={x:o.x,z:o.z,g,crop:null,t:o.t,pm:null,life:o.life};plots.push(p);
+    if(o.crop&&CROPS[o.crop]){
+      p.crop=o.crop;const c=CROPS[o.crop];
+      if(o.crop==='sapling'){p.pm=new THREE.Mesh(treeMesh.geometry,treeMesh.material);p.pm.rotation.y=rand(0,6.28);p.pm.position.set(p.x,c.y,p.z)}
+      else{p.pm=new THREE.Mesh(makeYuccaGeo(),yuccaMat);p.pm.position.set(p.x,c.y,p.z)}
+      p.pm.castShadow=true;p.pm.scale.setScalar(c.s0+(c.s1-c.s0)*Math.min(1,p.t/c.grow));scene.add(p.pm);
+    }
+  }
+  /* 7. гравець і рюкзак */
+  twigs=I.twigs||0;stones=I.stones||0;leaves=I.leaves||0;saplings=I.saplings||0;rope=I.rope||0;hides=I.hides||0;bstones=I.bstones||0;
+  shards=I.shards||0;meat=I.meat||0;silk=I.silk||0;chitin=I.chitin||0;fangs=I.fangs||0;
+  BAG_SIZE=P.bag||8;if(bagMesh)bagMesh.scale.setScalar(100*(BAG_SIZE===16?1.25:BAG_SIZE===32?1.5:1));
+  sticks.length=0;const made=[];let maxId=stickId;
+  for(const t of d.tools||[]){
+    let tl=null;
+    if(t.type==='stick')tl={type:'stick',id:t.id,dmg:t.dmg,max:t.max,dur:t.dur,reach:t.reach,name:t.name,geo:makeStickGeo()};
+    else{
+      const r=RECIPES.find(x=>x.id===TOOL_RECIPE[t.type]);
+      if(r){const b=makeStick();b.geo=makeStickGeo();tl=r.make(b);tl.id=t.id;Object.assign(tl,{name:t.name,dmg:t.dmg,reach:t.reach,max:t.max,dur:t.dur})}
+    }
+    made.push(tl);if(tl){sticks.push(tl);maxId=Math.max(maxId,t.id||0)}
+  }
+  stickId=maxId;
+  const hand=h=>!h?null:h.k==='stone'?{type:'stone'}:h.k==='twig'?TWIG:(made[h.i]||null);
+  equipped=hand(d.hands&&d.hands[0]);equippedL=hand(d.hands&&d.hands[1]);fixTwigHands();
+  pos.set(P.x,0,P.z);faceYaw=P.face;yaw=P.yaw;pitch=P.pitch;camDist=P.cam;php=P.hp;kills=P.kills||0;
+  vy=0;onGround=true;forced=null;inv=1.5;setState('idle',true);
+  refreshInv();
+}
+function loadGame(){
+  let raw=null;
+  try{raw=localStorage.getItem(SAVE_KEY)}catch(e){return false}
+  if(!raw)return false;
+  let d=null;try{d=JSON.parse(raw)}catch(e){}
+  if(!d||d.v!==1||!d.p){saveBlocked=true;toast('Збереження пошкоджене й не завантажене. Автозбереження вимкнено; «Нова гра» в меню почне все спочатку');return false}
+  try{localStorage.setItem(SAVE_KEY+'.bak',raw)}catch(e){}      // копія на випадок невдалого завантаження
+  loadingSave=true;muted=true;
+  try{restoreWorld(d)}
+  catch(e){console.error('Помилка завантаження',e);saveBlocked=true;muted=false;loadingSave=false;toast('Збереження завантажилось не повністю. Автозбереження вимкнено, щоб не перезаписати прогрес: онови сторінку');return true}
+  muted=false;loadingSave=false;return true;
+}
+function startAutosave(){
+  setInterval(()=>saveGame(false),SAVE_EVERY*1000);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)saveGame(false)});
+  addEventListener('pagehide',()=>saveGame(false));
+}
+/* ===================== меню: повний екран, збереження, нова гра ===================== */
+(function menu(){
+  const mn=$('mn'),box=$('menu'),de=document.documentElement;
+  const reqFs=de.requestFullscreen||de.webkitRequestFullscreen,exitFs=document.exitFullscreen||document.webkitExitFullscreen;
+  const inFs=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+  const standalone=matchMedia('(display-mode: fullscreen)').matches||matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const ios=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const toggleMenu=v=>{box.style.display=(v===undefined?box.style.display!=='block':v)?'block':'none'};
+  mn.addEventListener('click',()=>toggleMenu());
+  $('m-close').addEventListener('click',()=>toggleMenu(false));
+  $('m-save').addEventListener('click',()=>{saveGame(true);toggleMenu(false)});
+  $('m-new').addEventListener('click',()=>{
+    if(!confirm('Почати нову гру? Весь збережений прогрес буде стертий.'))return;
+    saveBlocked=true;try{localStorage.removeItem(SAVE_KEY);localStorage.removeItem(SAVE_KEY+'.bak')}catch(e){}
+    location.reload();
+  });
+  const fsBtn=$('m-fs'),hintEl=$('m-ios');
+  if(standalone){fsBtn.style.display='none'}
+  else if(reqFs){
+    fsBtn.addEventListener('click',()=>{if(inFs())exitFs.call(document);else Promise.resolve(reqFs.call(de)).catch(()=>toast('Браузер не дозволив повний екран'));toggleMenu(false)});
+    const upd=()=>{fsBtn.textContent=inFs()?'⛶ Вийти з повного екрана':'⛶ На весь екран'};upd();
+    document.addEventListener('fullscreenchange',upd);document.addEventListener('webkitfullscreenchange',upd);
+    if(matchMedia('(pointer:coarse)').matches){      // на телефоні перший дотик вмикає повний екран
+      const once=()=>{removeEventListener('pointerdown',once,true);if(!inFs())try{Promise.resolve(reqFs.call(de)).catch(()=>{})}catch(e){}};
+      addEventListener('pointerdown',once,true);
+    }
+  }else{
+    fsBtn.style.display='none';
+    if(ios)hintEl.textContent='iPhone/iPad: натисни «Поділитися» → «На початковий екран». Гра відкриватиметься без панелей браузера, на весь екран.';
+  }
+  if(!hintEl.textContent)hintEl.style.display='none';
+})();
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol))addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 
-/* для перевірки в headless-браузері */
-window.__dbg={ringDbg:{rings,floors,walls,slabs,snapRing,snapSlab,ringSupport,snapWall,contourInfo,floorGroups,WALL_TOP:()=>WALL_TOP,SLAB_Y:()=>SLAB_Y},
-  give:o=>{twigs+=o.twigs||0;stones+=o.stones||0;leaves+=o.leaves||0;rope+=o.rope||0;hides+=o.hides||0;shards+=o.shards||0;meat+=o.meat||0;silk+=o.silk||0;chitin+=o.chitin||0;fangs+=o.fangs||0;refreshInv()},
-  hands:(r,l)=>{equipped=r;equippedL=l;refreshInv()},
-  newStick:d=>{const s=makeStick();if(d)s.dmg=d;s.geo=makeStickGeo();sticks.push(s);refreshInv();return s},
-  act:()=>doAction(),tillAt:(x,z,f)=>{pos.set(x,0,z);faceYaw=f;return tillPlot()},
-  get:()=>({twigs,stones,leaves,rope,hides,bstones,shards,meat,silk,chitin,fangs,BAG_SIZE,cells:cells(),sticks:sticks.map(s=>s.type+':'+s.dur),boulders:boulders.length,plots:plots.length,craftOpen,state,eq:[equipped&&equipped.type,equippedL&&equippedL.type]}),
-  mk:(id,side)=>{const r=RECIPES.find(x=>x.id===id),st=makeStick();st.geo=makeStickGeo();const tl=r.make(st);tl.id=st.id;tl.dur=tl.max;sticks.push(tl);if(side==='L')equippedL=tl;else equipped=tl;refreshInv();return tl},
-  tw:{TWIG,equip2,equip,craftCtx,startCraft,RECIPES,recipeStatus,applyCraft,setTwigs:n=>{twigs=n;refreshInv()},setWork:w=>{work=w},setRecipe:r=>{craftRecipe=r},sticks,cells,get twigs(){return twigs},startWork,createFire,createFireSite,siteDeliverKind,siteDeposit,fireFuelKind,fuelDeposit,fireSites,fires,loot,addLoot,pickUp:()=>{near&&pickUp()},setNear:it=>{near=it},renderBag},
-  boulders,plots,strikeWith:(side)=>{atkSide=side;strike()},smash,plotAction,nearBoulder,loot,setNearPlot:p=>{nearPlot=p},updatePlots,pos
-};
-window.__game={
-  hold:(s,t,ph,y)=>{hold=true;state=s;stateT=t;phase=ph||0;vy=y||0;pos.y=0;locoA=1;
-    if(s==='attack')atkDur=ATK_DUR},
-  release:()=>{hold=null},
-  cam:(y,p,d)=>{yaw=y;pitch=p;camDist=d;camera.position.copy(camWant.set(pos.x+Math.sin(y)*Math.cos(p)*d,1.25+Math.sin(p)*d,pos.z+Math.cos(y)*Math.cos(p)*d))},
-  face:a=>{faceYaw=a},
-  place:(x,z,f)=>{pos.set(x,0,z);faceYaw=f||0},
-  hp:n=>{php=n},
-  spiders,
-  fp:()=>({fp,fpAuto,fpForce,fpBlend,fpPitch,yaw}),setFp:v=>{fpForce=v},
-  info:()=>({fps,state,php,kills,pos:[pos.x,pos.z].map(v=>+v.toFixed(1)),spiders:spiders.map(s=>({st:s.state,cur:s.cur,hp:s.hp,at:[s.root.position.x,s.root.position.z].map(v=>+v.toFixed(1))}))})
-};
 </script>
 
 </body></html>
